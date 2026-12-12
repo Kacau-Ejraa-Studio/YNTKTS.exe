@@ -129,6 +129,11 @@ class YNTKTSAgent:
             self.sync_state()
         return result
 
+    def change_applier(self, **limits):
+        """Create an approval-gated text change applier scoped to this project."""
+        from .changeset import ChangeSetApplier
+        return ChangeSetApplier(self.root, **limits)
+
     def orchestrator(self, *, max_workers: int = 3) -> AgentOrchestrator:
         return AgentOrchestrator(
             self.capabilities,

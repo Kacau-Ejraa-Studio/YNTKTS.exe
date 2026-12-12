@@ -5,17 +5,22 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import uuid
 from pathlib import Path
 
 from . import __version__
 from .adaptive import choose_effort
 from .architecture import build_architecture_graph
 from .context import ContextManager
+from .changeset import (
+    ChangeSet, ChangeSetApplier, ChangeSetApplyError,
+    ChangeSetApprovalRequired, ChangeSetConflict, FileChange,
+)
 from .handoff import HandoffBuilder, HandoffMode
 from .intelligence import analyze_request
 from .ledger import TaskLedger
 from .memory import MemoryKind, MemoryStore
-from .models import TaskStatus
+from .models import Mode, TaskStatus
 from .moderation import ModerationEngine
 from .project import inspect_project
 from .runtime import YNTKTSAgent
@@ -44,6 +49,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("init", help="create starter configuration and context files")
     sub.add_parser("doctor", help="check local configuration and capabilities")
+
+    changeset = sub.add_parser("changeset", help="preview or apply an approved workspace change set")
+    changeset_sub = changeset.add_subparsers(dest="changeset_command", required=True)
+    for action in ("preview", "apply"):
+        changeset_action = changeset_sub.add_parser(action)
+        changeset_action.add_argument("spec", help="JSON file describing the proposed file changes")
+        changeset_action.add_argument("--json", action="store_true", dest="as_json")
+        if action == "apply":
+            changeset_action.add_argument("--approve", action="store_true", help="explicitly approve workspace file changes")
+            changeset_action.add_argument("--approve-verification", action="store_true", help="separately approve verification command execution")
 
     providers = sub.add_parser("providers", help="list and search supported AI providers")
     providers.add_argument("--search", default="")
@@ -170,6 +185,155 @@ def _print_memories(entries) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+
+    if args.command == "changeset":
+        try:
+            raw = json.loads(Path(args.spec).read_text(encoding="utf-8"))
+            allowed_top = {"summary", "changes", "id", "verification"}
+            if (
+                not isinstance(raw, dict)
+                or set(raw) - allowed_top
+                or not {"summary", "changes"}.issubset(raw)
+            ):
+                raise ValueError("change set JSON requires summary and changes; optional fields are id and verification")
+            if not isinstance(raw["summary"], str) or not isinstance(raw["changes"], list):
+                raise ValueError("summary must be text and changes must be a list")
+            changes = []
+            for item in raw["changes"]:
+                if not isinstance(item, dict) or set(item) - {"path", "content", "expected_sha256"}:
+                    raise ValueError("each change must contain only path, content, and optional expected_sha256")
+                if "path" not in item or "content" not in item:
+                    raise ValueError("each change requires path and content (use null for deletion)")
+                changes.append(FileChange(
+                    path=item["path"],
+                    content=item["content"],
+                    expected_sha256=item.get("expected_sha256"),
+                ))
+            change_id = raw.get("id", uuid.uuid4().hex[:12])
+            if not isinstance(change_id, str) or not change_id.strip():
+                raise ValueError("id must be a non-empty string when provided")
+            plan = ChangeSet(raw["summary"], tuple(changes), id=change_id)
+
+            checks = []
+            verification_items = raw.get("verification", [])
+            if not isinstance(verification_items, list):
+                raise ValueError("verification must be a list")
+            from .verification import CheckLevel, VerificationCheck
+            for item in verification_items:
+                allowed_check = {"id", "label", "args", "level", "required", "timeout", "affected_paths"}
+                if (
+                    not isinstance(item, dict)
+                    or set(item) - allowed_check
+                    or not {"id", "label", "args"}.issubset(item)
+                ):
+                    raise ValueError("each verification check requires id, label, and args; only documented fields are accepted")
+                if not isinstance(item["id"], str) or not isinstance(item["label"], str):
+                    raise ValueError("verification id and label must be strings")
+                command_args = item["args"]
+                if (
+                    not isinstance(command_args, list)
+                    or not command_args
+                    or any(not isinstance(value, str) or not value for value in command_args)
+                ):
+                    raise ValueError("verification args must be a non-empty list of non-empty strings")
+                required = item.get("required", True)
+                if not isinstance(required, bool):
+                    raise ValueError("verification required must be boolean")
+                affected = item.get("affected_paths", [])
+                if not isinstance(affected, list) or any(not isinstance(value, str) for value in affected):
+                    raise ValueError("affected_paths must be a list of strings")
+                timeout = item.get("timeout")
+                if timeout is not None and (
+                    isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0
+                ):
+                    raise ValueError("verification timeout must be a positive number")
+                checks.append(VerificationCheck(
+                    id=item["id"],
+                    label=item["label"],
+                    args=tuple(command_args),
+                    level=CheckLevel(item.get("level", "standard")),
+                    required=required,
+                    approved=getattr(args, "approve_verification", False),
+                    timeout=float(timeout) if timeout is not None else None,
+                    affected_paths=tuple(affected),
+                ))
+
+            # Keep preview genuinely read-only: opening the runtime facade creates its
+            # SQLite state directory, so the CLI uses the same scoped applier directly.
+            applier = ChangeSetApplier(_root())
+            if args.changeset_command == "preview":
+                preview = applier.preview(plan)
+                if args.as_json:
+                    payload = preview.to_dict()
+                    payload["verification_checks"] = len(checks)
+                    print(json.dumps(payload, indent=2))
+                else:
+                    print(f"Change set: {preview.change_set_id} — {preview.summary}")
+                    for item in preview.items:
+                        print(f"{item.action:7} {item.path} ({item.before_bytes} -> {item.after_bytes} bytes)")
+                    print(f"Total data: {preview.total_bytes} bytes")
+                    if checks:
+                        print(f"Verification checks: {len(checks)} (not executed during preview)")
+                    print("No files were changed. Review the preview before applying.")
+                return 0
+
+            if not args.approve:
+                print("No files changed: review the preview, then pass --approve to apply.", file=sys.stderr)
+                return 2
+            if checks and not args.approve_verification:
+                print("No files changed: verification commands require separate --approve-verification approval.", file=sys.stderr)
+                return 2
+
+            if checks:
+                from .adapters import LocalCommandAdapter
+                from .verification import VerificationRunner
+                result = applier.apply_and_verify(
+                    plan,
+                    checks,
+                    VerificationRunner(LocalCommandAdapter(_root()), Mode.BALANCED),
+                    approved=True,
+                )
+            else:
+                result = applier.apply(plan, approved=True)
+
+            payload = {
+                "change_set_id": result.change_set_id,
+                "applied_paths": list(result.applied_paths),
+                "rolled_back": result.rolled_back,
+                "rollback_attempted": result.rollback_attempted,
+                "rollback_error": result.rollback_error,
+                "verified": result.verified,
+                "verification": (
+                    [
+                        {
+                            "check_id": item.check_id,
+                            "label": item.label,
+                            "required": item.required,
+                            "passed": item.passed,
+                            "skipped": item.skipped,
+                            "error": item.error,
+                            "duration_seconds": item.duration_seconds,
+                        }
+                        for item in result.verification.results
+                    ] if result.verification else []
+                ),
+            }
+            if args.as_json:
+                print(json.dumps(payload, indent=2))
+            else:
+                print(f"Applied {len(result.applied_paths)} file change(s): " + ", ".join(result.applied_paths))
+                if result.rollback_attempted:
+                    print("Verification did not pass; rollback " + ("completed." if result.rolled_back else "was incomplete."))
+                elif result.verification:
+                    print("Verification: " + ("passed." if result.verified else "incomplete."))
+            return 1 if checks and not result.verified else 0
+        except (OSError, ValueError, TypeError, KeyError, ChangeSetConflict,
+                ChangeSetApprovalRequired, json.JSONDecodeError) as exc:
+            print(f"Change set rejected: {type(exc).__name__}: {exc}", file=sys.stderr)
+            return 2
+        except ChangeSetApplyError as exc:
+            print(f"Change set failed: {exc}", file=sys.stderr)
+            return 1
 
     if args.command == "init":
         config_dir = _root() / ".yntkts"

@@ -1,4 +1,4 @@
-"""Retry-aware task execution with persistent checkpoints."""
+"""Retry-aware task execution with persistent checkpoints and idempotency guards."""
 
 from __future__ import annotations
 
@@ -11,9 +11,10 @@ from .orchestrator import Scheduler
 
 @dataclass(frozen=True)
 class RetryPolicy:
-    """Retries are opt-in per result; only explicitly retryable work is repeated."""
+    """Retries require an explicit retryable result and, by default, an idempotent task marker."""
 
     max_attempts: int = 1
+    require_idempotent: bool = True
 
     def __post_init__(self) -> None:
         if not 1 <= self.max_attempts <= 10:
@@ -133,11 +134,22 @@ class ExecutionEngine:
                         f"attempt={attempts}; success={result.success}; {detail}",
                     )
 
-                retry = (
+                retry_candidate = (
                     not result.success
                     and result.retryable
                     and attempts < self.retry_policy.max_attempts
                 )
+                marked_idempotent = task.metadata.get("idempotent", "").strip().lower() in {
+                    "1", "true", "yes",
+                }
+                retry = retry_candidate and (
+                    marked_idempotent or not self.retry_policy.require_idempotent
+                )
+                if retry_candidate and not retry and self.ledger is not None:
+                    self.ledger.record_event(
+                        task.id, "retry_suppressed",
+                        "task is not explicitly marked idempotent",
+                    )
                 if not retry:
                     return result
                 if self.ledger is not None:
