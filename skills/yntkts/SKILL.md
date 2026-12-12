@@ -59,9 +59,10 @@ Speed is not recklessness. Never omit essential safeguards or meaningful regress
 - Reset FAILED/BLOCKED tasks deliberately before retrying them.
 
 ## 8. Verify by risk
-- Discover canonical project checks.
-- Run targeted tests for changed behavior.
-- Expand to type checks, lint, builds, and broader tests when appropriate.
+- Define explicit verification checks with their command arguments, level, and required/optional status.
+- Speed runs quick checks; Balanced adds standard checks; Thorough includes deep checks.
+- Inspect skipped checks instead of claiming complete verification.
+- Run additional project-specific tests when the verification plan does not cover changed behavior.
 - Review diffs for accidental changes, secrets, debug leftovers, and scope drift.
 - If a check cannot run, say why and what remains unverified.
 
