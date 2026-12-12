@@ -12,6 +12,10 @@
 8. **Capability layer:** `capabilities.py` tracks adapters explicitly supplied by the host.
 9. **CLI layer:** initialization, diagnostics, task tracking, event inspection, recovery, and command assessment.
 
+## Host integration
+
+`AGENTS.md` and `skills/yntkts/SKILL.md` are canonical. Small host entry points are provided for Codex, Cursor, Windsurf/Cascade, Cline, Claude Code, Gemini CLI, and GitHub Copilot. See [INTEGRATIONS.md](INTEGRATIONS.md) for the supported file locations and upstream documentation.
+
 ## Execution lifecycle
 
 - Pending tasks are scheduled only after their dependencies complete.
