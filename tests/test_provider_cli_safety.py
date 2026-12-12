@@ -33,7 +33,7 @@ class ProviderCliSafetyTests(unittest.TestCase):
                     "--prompt", "Summarize the design", "--confirm-cost",
                 ])
         self.assertEqual(code, 0)
-        self.assertIn("[REDACTED]", stdout.getvalue())
+        self.assertIn("[response withheld: possible secret detected]", stdout.getvalue())
         self.assertNotIn("hunter2", stdout.getvalue())
 
 
