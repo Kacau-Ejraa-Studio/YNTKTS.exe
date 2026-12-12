@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- Added bounded repository inspection for languages, ecosystems, frameworks, manifests, and package managers.
+- Added `yntkts inspect` with human-readable and JSON output.
+- Hardened malformed manifest handling and excluded common generated/dependency directories from scans.
+- Modernized SPDX license metadata and setuptools build requirement.
+
 ## 0.2.0
 
 - Added a retry-aware execution engine with bounded attempts and explicit per-result retryability.
