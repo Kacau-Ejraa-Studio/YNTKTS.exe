@@ -55,15 +55,6 @@ class ArchitectureTests(unittest.TestCase):
         self.assertEqual(len(components), 1)
         self.assertEqual(len(components[0]), 2501)
 
-    def test_cycle_detection_handles_deep_graph_without_recursion(self):
-        from yntkts.architecture import _strong_components
-
-        graph = {f"node-{i}": {f"node-{i + 1}"} for i in range(2500)}
-        graph["node-2500"] = {"node-2499"}
-        components = _strong_components(graph)
-        self.assertEqual(len(components), 1)
-        self.assertEqual(len(components[0]), 2501)
-
     def test_invalid_limits_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(ValueError):
