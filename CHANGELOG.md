@@ -8,6 +8,7 @@
 - Added provider-neutral subagent orchestration contracts with explicit capability registration and reported file-scope validation.
 - Added CLI commands for impact analysis and project memory management.
 - Added tests for impact analysis, memory persistence, and host-provider orchestration.
+- Documented the host subagent provider contract and its security boundary.
 
 ## 0.3.0
 
