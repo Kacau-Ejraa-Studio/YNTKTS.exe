@@ -23,11 +23,11 @@
 
 ## Change impact
 
-- Uses AST-based import inspection for Python source files and never executes repository code.
-- Traverses reverse import edges from changed files to find direct and transitive dependents.
-- Recommends impacted tests and conventional filename matches.
-- Reports unresolved paths, scan limits, and changed manifests.
-- Does not yet build equivalent dependency graphs for JavaScript, Go, Rust, or other languages; dynamic imports and runtime behavior remain outside its model.
+- Uses a bounded source index and language adapters without executing repository code.
+- Built-ins cover Python, JS/TS, Go, Rust, Java/Kotlin, C#, C/C++, Ruby, PHP, Dart, Elixir, Lua, and Swift; hosts can register additional extension adapters.
+- Traverses reverse dependency edges to find direct and transitive dependents, likely tests, and related manifests.
+- Reports analyzed languages, unsupported source files, unresolved paths, and scan truncation.
+- Parsers are static heuristics. Dynamic imports, reflection, generated code, macros, framework conventions, alias configuration, and runtime behavior are not guaranteed; see LANGUAGE_ANALYZERS.md.
 
 ## Project memory
 
@@ -36,9 +36,16 @@
 - Rejects common credential-like values; storage is plain text and must not contain secrets.
 - Memory is advisory context. Re-check current source before treating a remembered decision as current truth.
 
+## Adaptive execution
+
+- `adaptive.py` routes work to Speed, Balanced, or Thorough using explainable risk and complexity heuristics.
+- High-impact paths and task categories impose a Thorough floor even when Speed is requested.
+- Each mode defines bounded worker, task, file, retry, and memory-context budgets.
+- The router is a planning aid, not a security boundary; host permissions and approval checks remain authoritative.
+
 ## Agent orchestration
 
-- The provider protocol accepts structured requests with role, goal, operating mode, acceptance criteria, context, and allowed file paths.
+- The provider protocol accepts structured requests with role, goal, adaptive operating mode, acceptance criteria, relevant memory context, and allowed file paths.
 - The orchestrator requires a registered `SUBAGENTS` capability and delegates independent tasks through the existing dependency/conflict scheduler.
 - Provider responses are checked for matching task IDs and reported changed paths within the task's declared file scope.
 - Review and research roles are read-only at the response-contract level.
@@ -57,6 +64,13 @@
 - The ledger records task creation, status changes, attempts, retries, and completion.
 - A process interrupted while a task is `RUNNING` requires explicit recovery. The engine refuses to silently run it twice.
 - Completed checkpoints are skipped. Previously failed tasks must be explicitly reset to `pending` before a deliberate retry.
+
+## Change-aware verification
+
+- Verification checks may declare affected repository paths.
+- A complete impact report selects checks whose paths intersect impacted files, while unscoped checks remain in the plan.
+- If impact scanning is truncated, unresolved, or empty, the selector preserves the full check plan.
+- Selection is advisory and does not execute checks automatically.
 
 ## Verification lifecycle
 
