@@ -7,9 +7,10 @@
 3. **State layer:** `ledger.py` stores tasks and an append-only task event history in SQLite.
 4. **Scheduling layer:** `orchestrator.py` respects task dependencies and declared shared-file conflicts.
 5. **Execution layer:** `execution.py` records attempts, retries only explicitly retryable failures, and resumes from persisted task status.
-6. **Adapter layer:** `adapters.py` offers workspace-scoped text access and no-shell subprocess execution.
-7. **Capability layer:** `capabilities.py` tracks adapters explicitly supplied by the host.
-8. **CLI layer:** initialization, diagnostics, task tracking, event inspection, recovery, and command assessment.
+6. **Verification layer:** `verification.py` selects quick, standard, and deep checks by operating mode and reports skipped coverage.
+7. **Adapter layer:** `adapters.py` offers workspace-scoped text access and no-shell subprocess execution.
+8. **Capability layer:** `capabilities.py` tracks adapters explicitly supplied by the host.
+9. **CLI layer:** initialization, diagnostics, task tracking, event inspection, recovery, and command assessment.
 
 ## Execution lifecycle
 
@@ -20,6 +21,14 @@
 - The ledger records task creation, status changes, attempts, retries, and completion.
 - A process interrupted while a task is `RUNNING` requires explicit recovery. The engine refuses to silently run it twice.
 - Completed checkpoints are skipped. Previously failed tasks must be explicitly reset to `pending` before a deliberate retry.
+
+## Verification lifecycle
+
+- Each check declares an argv, a level (quick, standard, or deep), and whether it is required.
+- Speed runs quick checks; Balanced adds standard checks; Thorough runs all levels.
+- Every check is executed serially through the configured command adapter.
+- Failures, timeouts, approval blocks, and skipped checks are reported explicitly.
+- A report distinguishes passing selected checks from complete required-check coverage.
 
 ## Adapter boundaries
 
