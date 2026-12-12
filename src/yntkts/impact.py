@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import importlib.util
 import os
 from collections import defaultdict, deque
 from dataclasses import asdict, dataclass
@@ -40,6 +41,8 @@ def _module_name(relative_path: Path) -> str | None:
     if relative_path.suffix != ".py":
         return None
     parts = list(relative_path.with_suffix("").parts)
+    if parts and parts[0] == "src":
+        parts.pop(0)
     if parts[-1] == "__init__":
         parts.pop()
     if not parts:
@@ -90,7 +93,7 @@ def _imports(path: Path, module_name: str, module_index: dict[str, str]) -> set[
                     continue
                 relative = "." * node.level + (node.module or "")
                 try:
-                    base = __import__("importlib.util").util.resolve_name(relative, package)
+                    base = importlib.util.resolve_name(relative, package)
                 except (ImportError, ValueError):
                     continue
             else:
@@ -104,7 +107,7 @@ def _imports(path: Path, module_name: str, module_index: dict[str, str]) -> set[
 
         for candidate in candidates:
             target = module_index.get(candidate)
-            if target and target != path.relative_to(path.anchor).as_posix():
+            if target:
                 dependencies.add(target)
 
     return dependencies
@@ -165,7 +168,9 @@ def analyze_impact(
                 continue
             files_scanned += 1
             relative = item.relative_to(project_root).as_posix()
-            if filename in MANIFEST_NAMES:
+            if filename in MANIFEST_NAMES or (
+                filename.startswith("requirements") and filename.endswith(".txt")
+            ):
                 manifests.add(relative)
             if item.suffix == ".py":
                 python_files.append(item)
