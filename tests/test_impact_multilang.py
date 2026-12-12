@@ -46,9 +46,9 @@ class MultiLanguageImpactTests(unittest.TestCase):
 
     def test_rust_use_paths_resolve_nested_crate_modules(self):
         report = self.analyze({
-            "src/lib.rs": "pub mod engine;\\n",
-            "src/engine/helper.rs": "pub struct Helper;\\n",
-            "src/app.rs": "use crate::engine::helper::Helper;\\n",
+            "src/lib.rs": "pub mod engine;\n",
+            "src/engine/helper.rs": "pub struct Helper;\n",
+            "src/app.rs": "use crate::engine::helper::Helper;\n",
         }, "src/engine/helper.rs")
         self.assertIn("src/app.rs", report.impacted_files)
 
@@ -56,9 +56,9 @@ class MultiLanguageImpactTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "src" / "deep").mkdir(parents=True)
-            (root / "src" / "core.py").write_text("VALUE = 1\\n", encoding="utf-8")
+            (root / "src" / "core.py").write_text("VALUE = 1\n", encoding="utf-8")
             (root / "src" / "deep" / "service.py").write_text(
-                "from core import VALUE\\n", encoding="utf-8"
+                "from core import VALUE\n", encoding="utf-8"
             )
             report = analyze_impact(root, ["src/core.py"], max_depth=0)
             self.assertTrue(report.truncated)
