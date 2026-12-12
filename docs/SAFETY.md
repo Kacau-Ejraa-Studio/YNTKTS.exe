@@ -18,6 +18,13 @@ YNTKTS.exe follows least privilege and explicit approval for consequential actio
 - Approval flags are an explicit caller signal, not proof that an end user reviewed a prompt. Hosts must connect them to their own approval UX.
 - These adapters are convenience controls, not a secure sandbox. Commands still run with the operating-system permissions of the Python process.
 
+## Memory and delegated agents
+- Project memory is stored as plain text in a local SQLite database; do not persist credentials, personal secrets, or sensitive user data.
+- Common secret patterns are rejected on write, but detection is heuristic and is not a guarantee that all secrets will be caught.
+- Subagent delegation requires a real host-registered provider.
+- The orchestration layer rejects provider-reported file changes outside the task's declared file list, but this report check is not a sandbox. The provider must enforce write restrictions at its own tool boundary.
+- Review and research roles are treated as read-only by the orchestration contract.
+
 ## Rules
 1. Inspect the target and explain impact before consequential actions.
 2. Obtain approval for destructive, irreversible, externally visible, privileged, or materially costly actions.
