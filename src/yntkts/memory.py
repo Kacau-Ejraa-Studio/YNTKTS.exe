@@ -104,12 +104,15 @@ class MemoryStore:
         key = self._validate_text(key, "memory key", 200)
         value = self._validate_text(value, "memory value", 20_000)
         scope = self._validate_text(scope, "memory scope", 200)
-        source = source.strip()
-        if source and redact_secrets(source) != source:
-            raise ValueError("memory source appears to contain a secret; it was not stored")
-        if len(tags) > 32 or any(not tag.strip() or len(tag) > 64 for tag in tags):
+        source = (
+            self._validate_text(source, "memory source", 500)
+            if source.strip() else ""
+        )
+        if len(tags) > 32:
             raise ValueError("tags must contain at most 32 non-empty values of 64 characters each")
-        normalized_tags = tuple(dict.fromkeys(tag.strip() for tag in tags))
+        normalized_tags = tuple(dict.fromkeys(
+            self._validate_text(tag, "memory tag", 64) for tag in tags
+        ))
         with closing(self._connect()) as connection, connection:
             existing = connection.execute(
                 "SELECT id FROM memories WHERE kind = ? AND key = ? AND scope = ?",
