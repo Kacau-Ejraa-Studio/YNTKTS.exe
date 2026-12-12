@@ -17,7 +17,7 @@ YNTKTS impact analysis uses bounded, read-only source inspection. It does not ex
 | PHP | Literal relative require / include paths | Composer autoloading and computed paths are not resolved |
 | Dart | Relative imports/exports/parts and package: paths under lib/ | Conditional imports and generated code are not resolved |
 | Elixir | Conventional alias, import, and require module paths under lib/ | Compile-time macros and dynamic module loading are not resolved |
-| Lua | Dotted require() module names | Custom package paths and runtime loaders are not resolved |
+| Lua | Dotted require() module names with same-directory and root-based module resolution | Custom package.path patterns and runtime loaders are not resolved |
 | Swift | Import names matched to local Swift file/module names | SwiftPM target graphs, conditional compilation, and module visibility are not compiler-verified |
 
 All built-in adapters are conservative source heuristics. An unresolved relationship is not evidence that no dependency exists. Dynamic behavior, reflection, dependency injection, framework conventions, generated code, macro expansion, and runtime reachability can produce false negatives.
