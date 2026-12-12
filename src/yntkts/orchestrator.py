@@ -24,6 +24,8 @@ class Scheduler:
             missing = set(task.dependencies) - ids
             if missing:
                 raise ValueError(f"{task.id} has unknown dependencies: {sorted(missing)}")
+        if any(task.id in task.dependencies for task in tasks):
+            raise ValueError("a task cannot depend on itself")
 
     @staticmethod
     def _batch(ready: list[Task], limit: int) -> list[Task]:
@@ -40,20 +42,32 @@ class Scheduler:
 
     def run(self, tasks: list[Task], worker: Worker) -> list[WorkerResult]:
         self._validate(tasks)
-        pending = {task.id for task in tasks}
+        order = [task.id for task in tasks]
+        pending = set(order)
         completed: set[str] = set()
         failed: set[str] = set()
         by_id = {task.id: task for task in tasks}
         results: list[WorkerResult] = []
+
         while pending:
-            ready = [by_id[key] for key in pending
-                     if set(by_id[key].dependencies) <= completed
-                     and not (set(by_id[key].dependencies) & failed)]
+            ready = [
+                by_id[key] for key in order
+                if key in pending
+                and set(by_id[key].dependencies) <= completed
+                and not (set(by_id[key].dependencies) & failed)
+            ]
             if not ready:
-                for key in sorted(pending):
-                    results.append(WorkerResult(key, False, error="blocked by failed dependency or dependency cycle"))
-                    failed.add(key)
+                for key in order:
+                    if key in pending:
+                        results.append(WorkerResult(
+                            key, False,
+                            error="blocked by failed dependency or dependency cycle",
+                            blocked=True,
+                            attempts=0,
+                        ))
+                        failed.add(key)
                 break
+
             batch = self._batch(ready, self.max_workers)
             with ThreadPoolExecutor(max_workers=min(self.max_workers, len(batch))) as pool:
                 futures = {pool.submit(worker, task): task for task in batch}
@@ -64,8 +78,11 @@ class Scheduler:
                         if result.task_id != task.id:
                             raise ValueError("worker returned a mismatched task_id")
                     except Exception as exc:
-                        result = WorkerResult(task.id, False, error=f"{type(exc).__name__}: {exc}")
+                        result = WorkerResult(
+                            task.id, False, error=f"{type(exc).__name__}: {exc}"
+                        )
                     results.append(result)
                     pending.discard(task.id)
                     (completed if result.success else failed).add(task.id)
+
         return results
