@@ -61,7 +61,6 @@ class ChangeSet:
     summary: str
     changes: tuple[FileChange, ...]
     id: str = field(default_factory=lambda: uuid4().hex[:12])
-    task_id: str = ""
 
     def __post_init__(self) -> None:
         if not self.summary.strip():
@@ -232,6 +231,8 @@ class ChangeSetApplier:
             target = self._target(change.path)
             info = self._lstat(target)
             exists = info is not None
+            if info is not None and info.st_size > self.max_file_bytes:
+                raise ChangeSetConflict(f"file exceeds per-file byte limit: {change.path}")
             original = target.read_bytes() if exists else None
             original_mode = stat.S_IMODE(info.st_mode) if info is not None else None
             before_sha = hashlib.sha256(original).hexdigest() if original is not None else None

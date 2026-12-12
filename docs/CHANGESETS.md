@@ -1,7 +1,8 @@
 # Workspace Change Sets
 
 YNTKTS can apply bounded text-file changes through an explicit preview and
-approval boundary. This connects model-produced proposals to the existing
+approval boundary. The unified runtime exposes the workspace-scoped API with
+agent.change_applier(). This connects model-produced proposals to the existing
 workspace and verification adapters without giving a model direct filesystem
 authority.
 

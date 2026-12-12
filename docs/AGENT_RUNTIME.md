@@ -27,6 +27,7 @@ from yntkts.settings import AgentSettings, ExecutionMode, CommunicationMode
 
 agent = YNTKTSAgent.open(".")
 analysis = agent.analyze("Implement endpoint; keep the API stable")
+applier = agent.change_applier()
 print(agent.pending_work())
 print(agent.system_guidance())
 ```
@@ -70,3 +71,15 @@ The handoff builder creates portable Markdown/JSON packages with task, criteria,
 ## Limits
 
 YNTKTS does not supply model inference, vendor API credentials, guaranteed notification delivery, a secure OS sandbox, or autonomous external actions. Host capabilities must be registered explicitly. The core never fabricates workers or tool results.
+
+
+## Approved workspace changes
+
+The runtime facade exposes change sets through agent.change_applier(). A change
+set must be previewed and explicitly approved before any file is changed.
+Updates/deletions carry SHA-256 preconditions. The optional Python
+apply_and_verify() API rolls back when required checks fail or are skipped.
+
+Automatic retries also require both a retryable worker result and, by default,
+task metadata containing idempotent=true. Tasks without that marker do not
+repeat automatically; suppressed retries appear in the task event history.
