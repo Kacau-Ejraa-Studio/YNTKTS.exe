@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1
+
+- Fixed Dart plain relative imports in the static impact analyzer.
+- Fixed Lua require resolution for common same-directory and root-based module layouts.
+- Added regression coverage for both language resolvers.
+
+
 ## 0.5.0
 
 - Added bounded static impact adapters for Python, JavaScript/TypeScript, Go, Rust, Java/Kotlin, C#, C/C++, Ruby, PHP, Dart, Elixir, Lua, and Swift.
