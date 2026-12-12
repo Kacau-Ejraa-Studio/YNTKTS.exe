@@ -9,6 +9,7 @@ from pathlib import Path
 from yntkts.cli import main
 from yntkts.ledger import TaskLedger
 from yntkts.models import TaskStatus
+from yntkts.memory import MemoryKind, MemoryStore
 
 
 class CliTests(unittest.TestCase):
@@ -22,6 +23,53 @@ class CliTests(unittest.TestCase):
             profile = json.loads(output.getvalue())
             self.assertEqual(profile["files_scanned"], 1)
             self.assertEqual(profile["languages"], ["Python"])
+
+    def test_impact_json_lists_affected_python_dependents(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "src" / "pkg").mkdir(parents=True)
+            (root / "src" / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+            (root / "src" / "pkg" / "core.py").write_text("VALUE = 1\\n", encoding="utf-8")
+            (root / "src" / "pkg" / "service.py").write_text(
+                "from pkg.core import VALUE\\n", encoding="utf-8"
+            )
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main([
+                    "impact", "src/pkg/core.py", "--root", str(root), "--json"
+                ]), 0)
+            report = json.loads(output.getvalue())
+            self.assertIn("src/pkg/service.py", report["impacted_files"])
+
+    def test_memory_add_search_and_forget(self):
+        with tempfile.TemporaryDirectory() as directory:
+            previous = Path.cwd()
+            output = io.StringIO()
+            try:
+                os.chdir(directory)
+                Path(".yntkts").mkdir()
+                Path(".yntkts/config.toml").write_text(
+                    '[yntkts]\\nmemory_database = ".yntkts/memory.sqlite3"\\n',
+                    encoding="utf-8",
+                )
+                with contextlib.redirect_stdout(output):
+                    self.assertEqual(main([
+                        "memory", "add", "convention", "formatting", "Use Ruff",
+                        "--tag", "python"
+                    ]), 0)
+                    self.assertEqual(main(["memory", "search", "Ruff"]), 0)
+                    self.assertEqual(main([
+                        "memory", "forget", "convention", "formatting"
+                    ]), 0)
+                self.assertIn("Use Ruff", output.getvalue())
+                self.assertIn("Forgot memory", output.getvalue())
+                self.assertIsNone(
+                    MemoryStore(".yntkts/memory.sqlite3").get(
+                        MemoryKind.CONVENTION, "formatting"
+                    )
+                )
+            finally:
+                os.chdir(previous)
 
     def test_init_task_events_and_recover(self):
         with tempfile.TemporaryDirectory() as directory:
