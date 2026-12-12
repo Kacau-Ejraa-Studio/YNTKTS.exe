@@ -131,6 +131,8 @@ def _dependency_names(root: Path, manifest_paths: list[Path]) -> set[str]:
                 data = json.loads(_safe_manifest_text(path) or "{}")
             except json.JSONDecodeError:
                 continue
+            if not isinstance(data, dict):
+                continue
             for group in ("dependencies", "devDependencies", "optionalDependencies"):
                 values = data.get(group, {})
                 if isinstance(values, dict):
@@ -141,6 +143,8 @@ def _dependency_names(root: Path, manifest_paths: list[Path]) -> set[str]:
             except (tomllib.TOMLDecodeError, TypeError):
                 continue
             project = data.get("project", {})
+            if not isinstance(project, dict):
+                project = {}
             for item in project.get("dependencies", []):
                 names.add(re.split(r"[<>=!~;\s\[]", str(item), maxsplit=1)[0].lower())
             optional = project.get("optional-dependencies", {})
@@ -148,7 +152,13 @@ def _dependency_names(root: Path, manifest_paths: list[Path]) -> set[str]:
                 for entries in optional.values():
                     for item in entries:
                         names.add(re.split(r"[<>=!~;\s\[]", str(item), maxsplit=1)[0].lower())
-            poetry = data.get("tool", {}).get("poetry", {}).get("dependencies", {})
+            tool = data.get("tool", {})
+            if not isinstance(tool, dict):
+                tool = {}
+            poetry_section = tool.get("poetry", {})
+            if not isinstance(poetry_section, dict):
+                poetry_section = {}
+            poetry = poetry_section.get("dependencies", {})
             if isinstance(poetry, dict):
                 names.update(str(name).lower() for name in poetry)
         elif path.name.startswith("requirements") and path.suffix == ".txt":
@@ -239,6 +249,10 @@ def inspect_project(
         for name in marker_names
         if name in PACKAGE_MANAGER_MARKERS
     }
+    if any(name.startswith("requirements") and name.endswith(".txt") for name in marker_names):
+        package_managers.add("pip")
+    if any(name.endswith((".csproj", ".fsproj", ".sln")) for name in marker_names):
+        package_managers.add("dotnet")
     if "pyproject.toml" in marker_names and not package_managers:
         package_managers.add("pip-compatible")
 
