@@ -368,7 +368,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Recorded {args.relation} for {args.task_id}")
         elif args.task_command == "recover":
             recovered = ledger.recover_interrupted()
-            print("Recovered: " + (", ".join(recovered) if recovered else "none"))
+            print(f"Recovered {len(recovered)} task(s): " + (", ".join(recovered) if recovered else "none"))
             print("Only recover after confirming the original runner has stopped.")
         return 0
 
