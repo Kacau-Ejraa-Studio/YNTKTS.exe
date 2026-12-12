@@ -78,6 +78,70 @@ class MultiLanguageImpactTests(unittest.TestCase):
         }, "include/core.h")
         self.assertIn("src/main.c", report.impacted_files)
 
+    def test_kotlin_package_imports(self):
+        report = self.analyze({
+            "src/main/kotlin/demo/Core.kt": "package demo\nclass Core",
+            "src/main/kotlin/demo/Service.kt": "package demo\nimport demo.Core\nclass Service",
+        }, "src/main/kotlin/demo/Core.kt")
+        self.assertIn("src/main/kotlin/demo/Service.kt", report.impacted_files)
+        self.assertIn("Kotlin", report.languages_analyzed)
+
+    def test_csharp_namespace_usings(self):
+        report = self.analyze({
+            "src/Core.cs": "namespace Demo.Core; public class Core {}",
+            "src/App.cs": "using Demo.Core; namespace Demo.App; public class App {}",
+        }, "src/Core.cs")
+        self.assertIn("src/App.cs", report.impacted_files)
+        self.assertIn("C#", report.languages_analyzed)
+
+    def test_ruby_require_relative(self):
+        report = self.analyze({
+            "lib/core.rb": "class Core; end",
+            "lib/service.rb": "require_relative 'core'\nclass Service; end",
+        }, "lib/core.rb")
+        self.assertIn("lib/service.rb", report.impacted_files)
+        self.assertIn("Ruby", report.languages_analyzed)
+
+    def test_php_relative_include(self):
+        report = self.analyze({
+            "src/core.php": "<?php class Core {}",
+            "src/service.php": "<?php require_once './core.php';",
+        }, "src/core.php")
+        self.assertIn("src/service.php", report.impacted_files)
+        self.assertIn("PHP", report.languages_analyzed)
+
+    def test_dart_relative_imports(self):
+        report = self.analyze({
+            "lib/core.dart": "class Core {}",
+            "lib/service.dart": "import 'core.dart';\nclass Service {}",
+        }, "lib/core.dart")
+        self.assertIn("lib/service.dart", report.impacted_files)
+        self.assertIn("Dart", report.languages_analyzed)
+
+    def test_elixir_conventional_module_paths(self):
+        report = self.analyze({
+            "lib/demo/core.ex": "defmodule Demo.Core do end",
+            "lib/demo/service.ex": "alias Demo.Core\n",
+        }, "lib/demo/core.ex")
+        self.assertIn("lib/demo/service.ex", report.impacted_files)
+        self.assertIn("Elixir", report.languages_analyzed)
+
+    def test_lua_require_module_names(self):
+        report = self.analyze({
+            "src/core.lua": "return {}",
+            "src/main.lua": "local core = require('core')",
+        }, "src/core.lua")
+        self.assertIn("src/main.lua", report.impacted_files)
+        self.assertIn("Lua", report.languages_analyzed)
+
+    def test_swift_import_matches_local_module_name(self):
+        report = self.analyze({
+            "Sources/Core/Core.swift": "public struct Core {}",
+            "Sources/App/App.swift": "import Core\npublic struct App {}",
+        }, "Sources/Core/Core.swift")
+        self.assertIn("Sources/App/App.swift", report.impacted_files)
+        self.assertIn("Swift", report.languages_analyzed)
+
     def test_unsupported_language_is_reported_not_guessed(self):
         report = self.analyze({"src/Main.scala": "object Main {}"}, "src/Main.scala")
         self.assertEqual(report.unsupported_files, ("src/Main.scala",))
