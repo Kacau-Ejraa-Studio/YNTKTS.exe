@@ -139,8 +139,12 @@ def choose_effort(
     if requested_mode is not None:
         requested = Mode(requested_mode)
         selected = max((selected, requested), key=lambda mode: _MODE_RANK[mode])
-        if requested is not selected:
-            reasons.append(f"requested {requested.value} mode raised the effort floor")
+        if _MODE_RANK[requested] > _MODE_RANK[selected if _MODE_RANK[selected] < _MODE_RANK[requested] else requested]:
+            reasons.append(f"explicit {requested.value} mode raised the effort level")
+        elif _MODE_RANK[requested] < _MODE_RANK[selected]:
+            reasons.append(
+                f"requested {requested.value} mode could not lower the selected safety/complexity floor"
+            )
     if risk is RiskLevel.HIGH and selected is not Mode.THOROUGH:
         selected = Mode.THOROUGH
 
