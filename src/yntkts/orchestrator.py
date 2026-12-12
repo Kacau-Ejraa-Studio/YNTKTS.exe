@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from collections.abc import Iterable
 
 from .models import Task, Worker, WorkerResult
 
@@ -24,8 +25,8 @@ class Scheduler:
             missing = set(task.dependencies) - ids
             if missing:
                 raise ValueError(f"{task.id} has unknown dependencies: {sorted(missing)}")
-        if any(task.id in task.dependencies for task in tasks):
-            raise ValueError("a task cannot depend on itself")
+            if task.id in task.dependencies:
+                raise ValueError("a task cannot depend on itself")
 
     @staticmethod
     def _batch(ready: list[Task], limit: int) -> list[Task]:
@@ -40,33 +41,45 @@ class Scheduler:
                 break
         return selected
 
-    def run(self, tasks: list[Task], worker: Worker) -> list[WorkerResult]:
+    def run(
+        self,
+        tasks: list[Task],
+        worker: Worker,
+        *,
+        completed: Iterable[str] = (),
+        failed: Iterable[str] = (),
+    ) -> list[WorkerResult]:
         self._validate(tasks)
         order = [task.id for task in tasks]
-        pending = set(order)
-        completed: set[str] = set()
-        failed: set[str] = set()
-        by_id = {task.id: task for task in tasks}
-        results: list[WorkerResult] = []
+        all_ids = set(order)
+        completed_ids, failed_ids = set(completed), set(failed)
+        unknown = (completed_ids | failed_ids) - all_ids
+        if unknown:
+            raise ValueError(f"initial task state contains unknown IDs: {sorted(unknown)}")
+        if completed_ids & failed_ids:
+            raise ValueError("a task cannot be both completed and failed")
 
+        pending = all_ids - completed_ids - failed_ids
         while pending:
             ready = [
-                by_id[key] for key in order
-                if key in pending
-                and set(by_id[key].dependencies) <= completed
-                and not (set(by_id[key].dependencies) & failed)
+                task for task in tasks
+                if task.id in pending
+                and set(task.dependencies) <= completed_ids
+                and not (set(task.dependencies) & failed_ids)
             ]
             if not ready:
-                for key in order:
-                    if key in pending:
-                        results.append(WorkerResult(
-                            key, False,
-                            error="blocked by failed dependency or dependency cycle",
-                            blocked=True,
-                            attempts=0,
-                        ))
-                        failed.add(key)
-                break
+                blocked_results = [
+                    WorkerResult(
+                        task_id=key,
+                        success=False,
+                        error="blocked by failed dependency or dependency cycle",
+                        blocked=True,
+                        attempts=0,
+                    )
+                    for key in order if key in pending
+                ]
+                failed_ids.update(pending)
+                return results + blocked_results
 
             batch = self._batch(ready, self.max_workers)
             with ThreadPoolExecutor(max_workers=min(self.max_workers, len(batch))) as pool:
@@ -83,6 +96,6 @@ class Scheduler:
                         )
                     results.append(result)
                     pending.discard(task.id)
-                    (completed if result.success else failed).add(task.id)
+                    (completed_ids if result.success else failed_ids).add(task.id)
 
         return results
