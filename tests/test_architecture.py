@@ -50,7 +50,7 @@ class ArchitectureTests(unittest.TestCase):
         from yntkts.architecture import _strong_components
 
         graph = {f"node-{i}": {f"node-{i + 1}"} for i in range(2500)}
-        graph["node-2500"] = {"node-2499"}
+        graph["node-2500"] = {"node-0"}
         components = _strong_components(graph)
         self.assertEqual(len(components), 1)
         self.assertEqual(len(components[0]), 2501)

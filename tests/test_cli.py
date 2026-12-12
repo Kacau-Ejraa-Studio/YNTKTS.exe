@@ -56,6 +56,21 @@ class CliTests(unittest.TestCase):
                 graph["edges"],
             )
 
+    def test_architecture_json_reports_nodes_and_edges(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "core.py").write_text("def run():\n    pass\n", encoding="utf-8")
+            (root / "service.py").write_text("import core\n", encoding="utf-8")
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["architecture", str(root), "--json"]), 0)
+            graph = json.loads(output.getvalue())
+            self.assertEqual(len(graph["nodes"]), 2)
+            self.assertIn(
+                {"source": "service.py", "target": "core.py", "kind": "imports"},
+                graph["edges"],
+            )
+
     def test_route_json_reports_effort_and_budget(self):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):

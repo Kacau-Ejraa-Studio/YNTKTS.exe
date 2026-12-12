@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- Added bounded repository architecture graph generation with file-level dependency edges, language clusters, cycle detection, hubs, and orphan discovery.
+- Added a lightweight symbol index using Python AST and conservative declaration patterns for other supported languages.
+- Added the `yntkts architecture` CLI command with JSON output and scan limits.
+
+
 ## 0.5.1
 
 - Fixed Dart plain relative imports in the static impact analyzer.
