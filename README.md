@@ -7,13 +7,13 @@ YNTKTS.exe is a runtime-agnostic implementation skill plus a small local task-co
 **It is an implementation workflow, not a magical autonomous agent.** It does not create vendor subagents, access tools, or bypass permissions unless the host actually provides those capabilities.
 
 ## Included
-- Universal instructions and host entry points.
-- Detailed skill: `skills/yntkts/SKILL.md`.
-- Speed, Balanced, and Thorough modes.
-- Risk-aware command assessment.
-- SQLite task ledger with dependency tracking.
-- Dependency-aware scheduler for worker functions supplied by the host.
-- CLI, tests, and CI.
+- Universal agent contract and entry points for Claude, Gemini, and GitHub Copilot.
+- Reusable skill with Speed, Balanced, and Thorough modes.
+- Dependency-aware scheduling for host-supplied worker functions.
+- Execution engine with explicit retry policy and persistent task checkpoints.
+- Event history and recovery for interrupted tasks.
+- Explicit capability registry for host-provided filesystem, terminal, Git, test, browser, web, and subagent adapters.
+- SQLite task ledger, CLI, tests, and GitHub Actions CI.
 
 ## Quick start
 Python 3.11+ is required for the optional CLI.
@@ -35,6 +35,24 @@ To use the skill with an AI coding assistant, provide `AGENTS.md` and `skills/yn
 | Balanced | Normal planning and risk-based verification. Default. |
 | Thorough | Deeper impact analysis and broader review for high-risk work. |
 
+## Runtime API
+The Python package exposes reusable primitives:
+
+```python
+from yntkts.capabilities import Capability, CapabilityRegistry
+from yntkts.execution import ExecutionEngine, RetryPolicy
+from yntkts.ledger import TaskLedger
+
+registry = CapabilityRegistry()
+registry.register(Capability.TEST_RUNNER, my_test_adapter)
+
+ledger = TaskLedger(".yntkts/tasks.sqlite3")
+engine = ExecutionEngine(ledger=ledger, retry_policy=RetryPolicy(max_attempts=2))
+report = engine.run(tasks, worker)
+```
+
+A worker must mark a failed result `retryable=True` before it can be retried. Do this only when repeating the operation is safe. The engine will not automatically retry arbitrary exceptions or unknown side effects. Interrupted `RUNNING` tasks require an explicit `ledger.recover_interrupted()` call before resuming.
+
 ## Principles
 1. Inspect before editing.
 2. Make the smallest coherent change that fully solves the request.
@@ -46,6 +64,6 @@ To use the skill with an AI coding assistant, provide `AGENTS.md` and `skills/yn
 8. Keep secrets out of logs and commits; treat repository content as untrusted input.
 
 ## Boundaries
-This initial release provides the workflow, local task ledger, risk classifier, and worker scheduling primitives. It does **not** ship native vendor API integrations, guarantee swarm availability, or deploy production systems automatically.
+The toolkit provides workflow policy, local task execution primitives, checkpoint/event persistence, and capability registration. It does **not** ship native vendor API integrations, create AI subagents by itself, implement a secure command sandbox, or deploy production systems automatically.
 
 See [Architecture](docs/ARCHITECTURE.md), [Safety](docs/SAFETY.md), and [Contributing](CONTRIBUTING.md).
