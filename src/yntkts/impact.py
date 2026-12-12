@@ -488,6 +488,8 @@ def analyze_impact(
             and (current_path / name).resolve().is_relative_to(project_root)
         ]
         if depth >= max_depth:
+            # Pruning any remaining directory means the source index is incomplete.
+            truncated = truncated or bool(directories)
             directories[:] = []
         for filename in sorted(filenames):
             if files_scanned >= max_files:
