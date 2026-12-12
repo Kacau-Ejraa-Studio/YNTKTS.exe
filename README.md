@@ -15,6 +15,7 @@ YNTKTS.exe is a runtime-agnostic implementation skill plus a small local task-co
 - Mode-aware verification runner with explicit passed, failed, and skipped coverage.
 - Explicit capability registry for host-provided adapters.
 - Workspace-scoped text file adapter and no-shell local command adapter.
+- Lightweight project intelligence: stack, language, framework, manifest, and package-manager detection.
 - SQLite task ledger, CLI, tests, and GitHub Actions CI.
 
 ## Quick start
@@ -24,6 +25,7 @@ Python 3.11+ is required for the optional CLI.
 python -m pip install .
 yntkts init
 yntkts doctor
+yntkts inspect .
 yntkts task add "Implement the login flow"
 yntkts task list
 yntkts task events
@@ -47,6 +49,7 @@ from yntkts.capabilities import Capability, CapabilityRegistry
 from yntkts.execution import ExecutionEngine, RetryPolicy
 from yntkts.ledger import TaskLedger
 from yntkts.models import Mode
+from yntkts.project import inspect_project
 from yntkts.verification import CheckLevel, VerificationCheck, VerificationRunner
 
 workspace = WorkspaceFiles(".")
@@ -66,6 +69,7 @@ checks = [
     )
 ]
 verification = VerificationRunner(terminal, Mode.BALANCED).run(checks)
+profile = inspect_project(".")
 ```
 
 The filesystem adapter rejects absolute paths and paths resolving outside its configured root. The terminal adapter invokes argument arrays without a shell. Medium/high/critical risk commands require `approved=True`; this is an approval gate, not a secure sandbox.

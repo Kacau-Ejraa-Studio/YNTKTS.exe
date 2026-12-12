@@ -10,7 +10,16 @@
 6. **Verification layer:** `verification.py` selects quick, standard, and deep checks by operating mode and reports skipped coverage.
 7. **Adapter layer:** `adapters.py` offers workspace-scoped text access and no-shell subprocess execution.
 8. **Capability layer:** `capabilities.py` tracks adapters explicitly supplied by the host.
-9. **CLI layer:** initialization, diagnostics, task tracking, event inspection, recovery, and command assessment.
+9. **Project intelligence:** `project.py` scans repository structure and manifest metadata without running project code.
+10. **CLI layer:** initialization, diagnostics, project inspection, task tracking, event inspection, recovery, and command assessment.
+
+## Project inspection
+
+- Scans a bounded number of files to avoid unbounded repository traversal.
+- Skips common generated, dependency, cache, and state directories.
+- Detects languages from source extensions and ecosystems/package managers from manifest markers.
+- Reads only supported dependency manifests to identify common framework dependencies; it never executes project code.
+- Reports when the configured scan limit is reached so an incomplete inventory is not presented as complete.
 
 ## Host integration
 

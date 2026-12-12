@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -11,6 +12,17 @@ from yntkts.models import TaskStatus
 
 
 class CliTests(unittest.TestCase):
+    def test_inspect_json_reports_project_profile(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "main.py").write_text("print('ok')", encoding="utf-8")
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["inspect", str(root), "--json"]), 0)
+            profile = json.loads(output.getvalue())
+            self.assertEqual(profile["files_scanned"], 1)
+            self.assertEqual(profile["languages"], ["Python"])
+
     def test_init_task_events_and_recover(self):
         with tempfile.TemporaryDirectory() as directory:
             previous = Path.cwd()
