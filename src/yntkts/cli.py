@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .adaptive import choose_effort
 from .config import load_config
 from .impact import analyze_impact
 from .ledger import TaskLedger
@@ -44,6 +45,13 @@ def build_parser() -> argparse.ArgumentParser:
     impact.add_argument("--json", action="store_true", dest="as_json")
     impact.add_argument("--max-files", type=int, default=10000)
     impact.add_argument("--max-depth", type=int, default=12)
+
+    route = sub.add_parser("route", help="recommend an effort mode and execution budget")
+    route.add_argument("goal")
+    route.add_argument("--file", action="append", default=[])
+    route.add_argument("--changed-lines", type=int)
+    route.add_argument("--mode", choices=("speed", "balanced", "thorough"))
+    route.add_argument("--json", action="store_true", dest="as_json")
 
     memory = sub.add_parser("memory", help="store and search persistent project memory")
     memory_sub = memory.add_subparsers(dest="memory_command", required=True)
@@ -168,10 +176,41 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Impacted: {', '.join(report.impacted_files) or 'not detected'}")
             print(f"Recommended tests: {', '.join(report.recommended_tests) or 'not detected'}")
             print(f"Related manifests: {', '.join(report.related_manifests) or 'none'}")
+            print(f"Languages analyzed: {', '.join(report.languages_analyzed) or 'none'}")
+            if report.unsupported_files:
+                print(f"Unsupported source files: {', '.join(report.unsupported_files)}")
             if report.unresolved_files:
                 print(f"Unresolved paths: {', '.join(report.unresolved_files)}")
             print(f"Files scanned: {report.files_scanned}"
                   + (" (scan limit reached)" if report.truncated else ""))
+        return 0
+
+    if args.command == "route":
+        try:
+            decision = choose_effort(
+                args.goal,
+                args.file,
+                changed_lines=args.changed_lines,
+                requested_mode=args.mode,
+            )
+        except ValueError as exc:
+            print(f"Effort routing failed: {exc}", file=sys.stderr)
+            return 1
+        if args.as_json:
+            print(json.dumps(decision.to_dict(), indent=2))
+        else:
+            print(f"Recommended mode: {decision.mode.value}")
+            print(f"Risk: {decision.risk.value}")
+            print(f"Complexity score: {decision.complexity_score}")
+            print("Reasons: " + "; ".join(decision.reasons))
+            print(
+                "Budget: "
+                f"{decision.budget.max_workers} workers, "
+                f"{decision.budget.max_tasks} tasks, "
+                f"{decision.budget.max_files} files, "
+                f"{decision.budget.max_attempts} attempts, "
+                f"{decision.budget.max_context_items} memory context items"
+            )
         return 0
 
     if args.command == "memory":

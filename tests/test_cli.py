@@ -41,6 +41,18 @@ class CliTests(unittest.TestCase):
             report = json.loads(output.getvalue())
             self.assertIn("src/pkg/service.py", report["impacted_files"])
 
+    def test_route_json_reports_effort_and_budget(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(main([
+                "route", "Update authentication flow",
+                "--file", "src/auth/login.py", "--json",
+            ]), 0)
+        result = json.loads(output.getvalue())
+        self.assertEqual(result["mode"], "thorough")
+        self.assertEqual(result["risk"], "high")
+        self.assertGreater(result["budget"]["max_context_items"], 0)
+
     def test_memory_add_search_and_forget(self):
         with tempfile.TemporaryDirectory() as directory:
             previous = Path.cwd()

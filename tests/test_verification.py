@@ -6,6 +6,7 @@ from yntkts.verification import (
     CheckLevel,
     VerificationCheck,
     VerificationRunner,
+    select_checks_for_impact,
 )
 
 
@@ -53,6 +54,36 @@ class VerificationTests(unittest.TestCase):
         self.assertFalse(report.ok)
         self.assertEqual(report.failed, 1)
         self.assertEqual(report.passed, 1)
+
+    def test_impact_selection_keeps_relevant_and_unscoped_checks(self):
+        checks = [
+            VerificationCheck("api", "API tests", ("python", "-m", "unittest"),
+                              affected_paths=("tests/test_api.py",)),
+            VerificationCheck("db", "DB tests", ("python", "-m", "unittest"),
+                              affected_paths=("tests/test_db.py",)),
+            VerificationCheck("lint", "Lint", ("ruff", "check", ".")),
+        ]
+        class Report:
+            impacted_files = ("src/api.py", "tests/test_api.py")
+            truncated = False
+            unresolved_files = ()
+
+        selected = select_checks_for_impact(checks, Report())
+        self.assertEqual([item.id for item in selected], ["api", "lint"])
+
+    def test_incomplete_impact_keeps_all_checks(self):
+        checks = [
+            VerificationCheck("api", "API tests", ("python", "-m", "unittest"),
+                              affected_paths=("tests/test_api.py",)),
+            VerificationCheck("db", "DB tests", ("python", "-m", "unittest"),
+                              affected_paths=("tests/test_db.py",)),
+        ]
+        class Report:
+            impacted_files = ("src/api.py",)
+            truncated = True
+            unresolved_files = ()
+
+        self.assertEqual(select_checks_for_impact(checks, Report()), tuple(checks))
 
     def test_duplicate_check_ids_are_rejected(self):
         adapter = FakeCommandAdapter()
