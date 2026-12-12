@@ -38,7 +38,7 @@ class HandoffDispatchTests(unittest.TestCase):
             (ProviderTarget("openai", "model-a"),),
         )
         self.assertTrue(report.completed)
-        self.assertEqual(report.turns[0].role, "proposal")
+        self.assertEqual(report.turns[0].role, "response")
         self.assertEqual(len(router.calls), 1)
 
     def test_parallel_dispatches_independent_models(self):
