@@ -344,7 +344,7 @@ def _dart_dependencies(relative: str, source: str, index: SourceIndex) -> set[st
     result: set[str] = set()
     specs = re.findall(r"""(?m)^\s*(?:import|export|part)\s+["']([^"']+)["']""", source)
     for spec in specs:
-        if spec.startswith(("./", "../")):
+        if spec.startswith(("./", "../")) or not spec.startswith(("package:", "dart:")):
             result.update(index.resolve_relative(relative, spec, (".dart",)))
         elif spec.startswith("package:"):
             package_path = spec[len("package:"):]
