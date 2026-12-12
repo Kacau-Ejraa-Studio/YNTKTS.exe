@@ -145,6 +145,17 @@ class HandoffDispatcher:
                 if failure:
                     failures.append(failure)
 
+        elif mode is HandoffMode.SINGLE:
+            turn, failure = self._call(
+                "response", targets[0],
+                base + "\n\nProvide an independent, evidence-based response. State assumptions and uncertainty.",
+                max_tokens,
+            )
+            if failure:
+                failures.append(failure)
+            if turn:
+                turns.append(turn)
+
         else:
             first_role = "proposal" if mode is HandoffMode.REVIEW else "opening-position"
             first_prompt = base + "\n\nProvide your independent, evidence-based response. State assumptions and uncertainty."
