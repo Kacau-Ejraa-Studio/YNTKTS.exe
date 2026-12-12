@@ -22,9 +22,12 @@ Translate the request into observable acceptance criteria and identify affected 
 - Do not ask users to decide routine implementation details.
 
 ## 3. Select effort mode
-- **Speed:** concise planning, focused edits, targeted tests.
-- **Balanced:** default; normal impact analysis and relevant tests.
-- **Thorough:** security, authentication, authorization, payments, secrets, migrations, concurrency, public interfaces, production-critical paths.
+- Use the deterministic adaptive router when the host does not supply an explicit mode.
+- **Speed:** small, low-risk work; concise planning and targeted checks.
+- **Balanced:** moderate multi-file or multi-surface changes.
+- **Thorough:** security, authentication, authorization, payments, secrets, migrations, concurrency, public interfaces, and production-critical paths.
+- High-risk categories retain a Thorough floor; an explicit Speed request must not lower essential safeguards.
+- Respect the selected mode's worker, task, file, retry, and context budgets.
 
 Speed is not recklessness. Never omit essential safeguards or meaningful regression tests to appear fast.
 
@@ -43,9 +46,11 @@ Speed is not recklessness. Never omit essential safeguards or meaningful regress
 
 ## 6. Understand change impact
 - Inspect the repository stack before planning.
-- For Python changes, use the static import impact analyzer to find direct/transitive dependents and likely tests.
-- Treat static impact as a useful approximation, not proof of runtime reachability.
-- For other languages, use the repository's native dependency/test tooling or inspect call sites directly; do not imply the Python graph covers them.
+- Use the multi-language impact analyzer for supported source imports and likely tests.
+- Built-ins cover Python, JS/TS, Go, Rust, Java/Kotlin, C#, C/C++, Ruby, PHP, Dart, Elixir, Lua, and Swift.
+- Add a host analyzer adapter for additional languages or file types; never imply unsupported files were analyzed.
+- Static results are approximations, not proof of runtime reachability. Review the coverage, unresolved, and truncation fields.
+- For reflection, generated code, macro systems, aliases, and framework-driven dependencies, use native tooling or inspect relevant call sites.
 
 ## 7. Orchestrate workers honestly
 1. Detect whether the host exposes subagent/worker execution.
@@ -58,7 +63,7 @@ Speed is not recklessness. Never omit essential safeguards or meaningful regress
 
 ## 8. Use project memory carefully
 - Store durable project conventions, architecture decisions, and verified learnings in scoped memory.
-- Search memory before repeated exploration, but verify remembered claims against current source.
+- Search memory before repeated exploration; assemble only relevant entries into delegated context, and verify remembered claims against current source.
 - Never store credentials or sensitive personal information. Memory is plain text and local, not encrypted.
 
 ## 9. Execute and recover
@@ -71,7 +76,8 @@ Speed is not recklessness. Never omit essential safeguards or meaningful regress
 - Reset FAILED/BLOCKED tasks deliberately before retrying them.
 
 ## 10. Verify by risk
-- Define explicit verification checks with their command arguments, level, and required/optional status.
+- Define explicit verification checks with their command arguments, level, required/optional status, and optional affected paths.
+- Use change-aware selection only when the impact report is complete; preserve the full check plan when impact data is incomplete.
 - Speed runs quick checks; Balanced adds standard checks; Thorough includes deep checks.
 - Inspect skipped checks instead of claiming complete verification.
 - Run additional project-specific tests when the verification plan does not cover changed behavior.
