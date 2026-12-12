@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shlex
 import subprocess
 import time
@@ -34,10 +35,18 @@ class CommandResult:
 class WorkspaceFiles:
     """Read/write text files while preventing path traversal outside one root."""
 
-    def __init__(self, root: str | Path) -> None:
+    def __init__(
+        self,
+        root: str | Path,
+        *,
+        ignored_dirs: tuple[str, ...] = (
+            ".git", ".venv", "venv", "node_modules", "__pycache__", ".yntkts"
+        ),
+    ) -> None:
         self.root = Path(root).resolve()
         if not self.root.is_dir():
             raise NotADirectoryError(self.root)
+        self.ignored_dirs = frozenset(ignored_dirs)
 
     def _resolve(self, relative_path: str | Path) -> Path:
         candidate = Path(relative_path)
@@ -63,14 +72,22 @@ class WorkspaceFiles:
         directory = self._resolve(relative_path)
         if not directory.is_dir():
             raise NotADirectoryError(directory)
-        files = []
-        for item in directory.rglob("*"):
-            try:
-                resolved = item.resolve()
-                if resolved.is_relative_to(self.root) and resolved.is_file():
-                    files.append(item.relative_to(self.root).as_posix())
-            except OSError:
-                continue
+        files: list[str] = []
+        for current, directories, names in os.walk(directory, followlinks=False):
+            current_path = Path(current)
+            directories[:] = [
+                name for name in directories
+                if name not in self.ignored_dirs
+                and (current_path / name).resolve().is_relative_to(self.root)
+            ]
+            for name in names:
+                item = current_path / name
+                try:
+                    resolved = item.resolve()
+                    if resolved.is_relative_to(self.root) and resolved.is_file():
+                        files.append(item.relative_to(self.root).as_posix())
+                except OSError:
+                    continue
         return tuple(sorted(files))
 
 
