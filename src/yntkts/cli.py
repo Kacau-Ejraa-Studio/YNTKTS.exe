@@ -105,7 +105,10 @@ def build_parser() -> argparse.ArgumentParser:
     handoff.add_argument("--file", action="append", default=[])
     handoff.add_argument("--constraint", action="append", default=[])
     handoff.add_argument("--verify", action="append", default=[])
-    handoff.add_argument("--provider", action="append", default=[])
+    handoff.add_argument("--provider", action="append", default=[], help="provider labels for a portable handoff")
+    handoff.add_argument("--target", action="append", default=[], help="dispatch target as provider=model; repeat for multi-model modes")
+    handoff.add_argument("--confirm-cost", action="store_true", help="acknowledge possible provider charges")
+    handoff.add_argument("--max-tokens", type=int, default=2048)
     handoff.add_argument("--mode", choices=[item.value for item in HandoffMode], default="manual")
     handoff.add_argument("--json", action="store_true", dest="as_json")
 
@@ -336,6 +339,41 @@ def main(argv: list[str] | None = None) -> int:
             mode=HandoffMode(args.mode),
             providers=tuple(args.provider),
         )
+        if args.target:
+            if not args.confirm_cost:
+                print("No provider contacted: add --confirm-cost to acknowledge possible charges.", file=sys.stderr)
+                return 2
+            from .handoff_dispatch import HandoffDispatcher
+            from .providers import ProviderTarget
+            targets = []
+            for raw in args.target:
+                if "=" not in raw:
+                    print(f"Invalid --target {raw!r}; expected provider=model.", file=sys.stderr)
+                    return 2
+                provider, model = raw.split("=", 1)
+                if not provider.strip() or not model.strip():
+                    print(f"Invalid --target {raw!r}; expected provider=model.", file=sys.stderr)
+                    return 2
+                targets.append(ProviderTarget(provider.strip(), model.strip()))
+            try:
+                report = HandoffDispatcher(
+                    moderation=ModerationEngine(load_settings().moderation_mode)
+                ).dispatch(plan, tuple(targets), max_tokens=args.max_tokens)
+            except ValueError as exc:
+                print(f"Handoff dispatch rejected: {exc}", file=sys.stderr)
+                return 2
+            if args.as_json:
+                print(json.dumps(report.to_dict(), indent=2))
+            else:
+                print(f"Mode: {report.mode}")
+                print(f"Completed: {'yes' if report.completed else 'no'}")
+                for turn in report.turns:
+                    print(f"\\n## {turn.role}: {turn.provider} / {turn.model}\\n{turn.content}")
+                    if turn.warning:
+                        print("WARNING: " + turn.warning)
+                for provider, error in report.failures:
+                    print(f"\\n## {provider} failed\\n{error}", file=sys.stderr)
+            return 0 if report.completed else 1
         if args.as_json:
             print(HandoffBuilder.export_json(plan))
         else:
