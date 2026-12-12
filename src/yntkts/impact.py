@@ -344,7 +344,7 @@ def _dart_dependencies(relative: str, source: str, index: SourceIndex) -> set[st
     result: set[str] = set()
     specs = re.findall(r"""(?m)^\s*(?:import|export|part)\s+["']([^"']+)["']""", source)
     for spec in specs:
-        if spec.startswith(("./", "../")):
+        if spec.startswith(("./", "../")) or not spec.startswith(("package:", "dart:")):
             result.update(index.resolve_relative(relative, spec, (".dart",)))
         elif spec.startswith("package:"):
             package_path = spec[len("package:"):]
@@ -364,13 +364,18 @@ def _elixir_dependencies(relative: str, source: str, index: SourceIndex) -> set[
     return result
 
 
-def _lua_dependencies(source: str, index: SourceIndex) -> set[str]:
+def _lua_dependencies(relative: str, source: str, index: SourceIndex) -> set[str]:
     result: set[str] = set()
     for module in re.findall(r"""require\s*\(?\s*["']([^"']+)["']\s*\)?""", source):
         base = module.replace(".", "/")
-        for candidate in (base + ".lua", base + "/init.lua"):
-            if candidate in index.file_set:
-                result.add(candidate)
+        # Honor common same-directory package layouts, then root-based paths.
+        # Custom package.path configuration remains host-specific.
+        result.update(index.resolve_relative(relative, "./" + base, (".lua",)))
+        result.update(index.resolve_from_root(base, (".lua",)))
+        init_path = base.rstrip("/") + "/init.lua"
+        if init_path in index.file_set:
+            result.add(init_path)
+        result.update(index.resolve_relative(relative, "./" + base + "/init", (".lua",)))
     return result
 
 
@@ -411,7 +416,7 @@ class _BuiltinAnalyzer:
         if extension in {".ex", ".exs"}:
             return _elixir_dependencies(relative, source, index)
         if extension == ".lua":
-            return _lua_dependencies(source, index)
+            return _lua_dependencies(relative, source, index)
         if extension == ".swift":
             return _swift_dependencies(source, index)
         return ()
