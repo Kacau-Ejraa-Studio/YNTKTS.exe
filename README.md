@@ -17,6 +17,7 @@ YNTKTS.exe is a runtime-agnostic implementation skill plus a small local task-co
 - Workspace-scoped text file adapter and no-shell local command adapter.
 - Lightweight project intelligence: stack, language, framework, manifest, and package-manager detection.
 - Static multi-language change-impact analysis with affected-file and test recommendations; custom analyzer adapters are supported.
+- Repository architecture graph with language clusters, file-level dependency edges, cycle detection, hub/orphan discovery, and a lightweight symbol index.
 - Scoped SQLite project memory for conventions, decisions, architecture notes, and task learnings.
 - Provider-neutral subagent orchestration with task file-scope validation, adaptive effort routing, bounded execution budgets, and relevant project-memory context.
 - SQLite task ledger, CLI, tests, and GitHub Actions CI.
@@ -30,6 +31,7 @@ yntkts init
 yntkts doctor
 yntkts inspect .
 yntkts impact src/package/core.py --root .
+yntkts architecture . --json
 yntkts route "Update authentication flow" --file src/auth/login.py
 yntkts memory add convention python-style 'Use the repository formatter'
 yntkts memory search formatter
@@ -39,6 +41,10 @@ yntkts task events
 ```
 
 For an AI coding host, provide `AGENTS.md` and `skills/yntkts/SKILL.md` as project instructions. Host-specific entry points are included where useful. See [Agent integrations](docs/INTEGRATIONS.md).
+
+## Architecture intelligence
+
+`yntkts architecture .` builds a bounded, read-only repository graph. It reports source-file nodes, import/dependency edges, language clusters, likely dependency cycles, highly connected files, isolated files, manifests, and top-level symbol names. Use `--json` for machine-readable output and `--max-files` / `--max-depth` to bound the scan. Python symbols are AST-derived; other language symbols use conservative declaration patterns. Dependency edges reuse the static analyzer coverage described above, so they are not runtime call graphs. An incomplete scan is explicitly marked `truncated`.
 
 ## Modes
 | Mode | Behavior |
