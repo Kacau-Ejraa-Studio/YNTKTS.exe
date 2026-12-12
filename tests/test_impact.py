@@ -34,6 +34,19 @@ class ImpactTests(unittest.TestCase):
             self.assertFalse(report.truncated)
             self.assertEqual(report.unresolved_files, ())
 
+    def test_resolves_relative_package_imports(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "src" / "pkg"
+            package.mkdir(parents=True)
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "util.py").write_text("VALUE = 1\\n", encoding="utf-8")
+            (package / "service.py").write_text(
+                "from .util import VALUE\\n", encoding="utf-8"
+            )
+            report = analyze_impact(root, ["src/pkg/util.py"])
+            self.assertIn("src/pkg/service.py", report.impacted_files)
+
     def test_reports_changed_manifest(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
