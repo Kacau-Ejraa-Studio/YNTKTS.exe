@@ -7,7 +7,7 @@ YNTKTS.exe is a runtime-agnostic implementation skill plus a small local task-co
 **It is an implementation workflow, not a magical autonomous agent.** It does not create vendor subagents, access tools, or bypass permissions unless the host actually provides those capabilities.
 
 ## Included
-- Universal agent contract and entry points for Claude, Gemini, and GitHub Copilot.
+- Universal agent contract and host entry points for Codex, Cursor, Windsurf/Cascade, Cline, Claude, Gemini, and GitHub Copilot.
 - Reusable skill with Speed, Balanced, and Thorough modes.
 - Dependency-aware scheduling for host-supplied worker functions.
 - Execution engine with explicit retry policy and persistent task checkpoints.
@@ -29,7 +29,7 @@ yntkts task list
 yntkts task events
 ```
 
-To use the skill with an AI coding assistant, provide `AGENTS.md` and `skills/yntkts/SKILL.md` as project instructions, or copy the skill into the host's supported skill directory.
+For an AI coding host, provide `AGENTS.md` and `skills/yntkts/SKILL.md` as project instructions. Host-specific entry points are included where useful. See [Agent integrations](docs/INTEGRATIONS.md).
 
 ## Modes
 | Mode | Behavior |
@@ -87,4 +87,4 @@ Verification modes select quick, standard, and deep checks. Skipped checks are r
 ## Boundaries
 The toolkit provides workflow policy, local task execution primitives, checkpoint/event persistence, explicit verification, capability registration, and basic local adapters. It does **not** ship native vendor API integrations, create AI subagents by itself, implement a secure command sandbox, or deploy production systems automatically.
 
-See [Architecture](docs/ARCHITECTURE.md), [Safety](docs/SAFETY.md), and [Contributing](CONTRIBUTING.md).
+See [Architecture](docs/ARCHITECTURE.md), [Safety](docs/SAFETY.md), [Integrations](docs/INTEGRATIONS.md), and [Contributing](CONTRIBUTING.md).
