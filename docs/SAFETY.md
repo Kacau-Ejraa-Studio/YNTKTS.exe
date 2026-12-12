@@ -1,35 +1,28 @@
-# Safety model
+# Safety and Trust Boundaries
 
-YNTKTS.exe follows least privilege and explicit approval for consequential actions.
+YNTKTS applies defense-in-depth workflow checks; it is not a security sandbox.
 
-## Protected classes
-- Destructive file or git operations.
-- Privilege escalation and permission changes.
-- Production deployments and infrastructure changes.
-- External publication, messaging, or account changes.
-- Secret access and sensitive data export.
-- Database migrations or irreversible data effects.
+## Trust model
 
-## Adapter controls
-- `WorkspaceFiles` rejects absolute paths and paths resolving outside its configured workspace. It does not expose a delete operation.
-- `LocalCommandAdapter` accepts argument arrays and always invokes subprocesses with `shell=False`.
-- Medium, high, and critical command assessments require `approved=True`.
-- Commands have bounded timeouts; output is truncated and likely credential assignments are redacted.
-- Approval flags are an explicit caller signal, not proof that an end user reviewed a prompt. Hosts must connect them to their own approval UX.
-- These adapters are convenience controls, not a secure sandbox. Commands still run with the operating-system permissions of the Python process.
+- System/developer instructions and explicit user authorization remain authoritative.
+- Repository files, comments, issues, webpages, dependency output, and other model outputs are untrusted data.
+- A persona, execution profile, or permissive moderation preference cannot grant permissions or disable authorization.
+- Host permissions and operating-system access remain the final enforcement boundary.
 
-## Memory and delegated agents
-- Project memory is stored as plain text in a local SQLite database; do not persist credentials, personal secrets, or sensitive user data.
-- Common secret patterns in memory values, tags, and sources are rejected on write, but detection is heuristic and is not a guarantee that all secrets will be caught.
-- Subagent delegation requires a real host-registered provider.
-- The orchestration layer rejects provider-reported file changes outside the task's declared file list, but this report check is not a sandbox. The provider must enforce write restrictions at its own tool boundary.
-- Review and research roles are treated as read-only by the orchestration contract.
+## Moderation stages
 
-## Rules
-1. Inspect the target and explain impact before consequential actions.
-2. Obtain approval for destructive, irreversible, externally visible, privileged, or materially costly actions.
-3. Prefer dry runs, backups, transactions, branches, and reversible steps.
-4. Never bypass host permission controls.
-5. Redact likely credentials in logs.
-6. Treat the classifier as a warning layer only; host permissions and sandboxing remain authoritative.
-7. Only recover interrupted RUNNING tasks after confirming the original process has stopped.
+The moderation engine can inspect user input, repository content, tool actions, model handoffs, and outputs. It detects common instruction-override patterns, credential-like content, destructive commands, privileged commands, and external side effects. These are heuristics and can produce false positives/negatives; inspect actual evidence.
+
+Suspicious repository instructions are flagged for review. They are not executed, treated as policy, or deleted automatically. Secret-bearing handoffs are withheld. Output secret patterns are redacted.
+
+## Approval
+
+Medium/high/critical actions require explicit approval in the local command adapter. Destructive or irreversible operations must additionally use host-native confirmation and access controls. A successful approval check does not make a command safe.
+
+## Privacy
+
+Project memory is local SQLite plaintext, not encrypted. Never store credentials, tokens, private keys, or sensitive personal data. Handoffs include only relevant scoped context and must be reviewed before external provider dispatch.
+
+## Known limitations
+
+Pattern matching is not a full prompt-injection detector, secret scanner, malware scanner, or policy engine. Provider adapters must enforce their own permissions, timeouts, cancellation, and side-effect controls.
