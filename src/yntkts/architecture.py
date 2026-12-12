@@ -83,40 +83,50 @@ def _symbols(path: str, source: str) -> tuple[str, ...]:
 
 
 def _strong_components(graph: dict[str, set[str]]) -> tuple[tuple[str, ...], ...]:
-    """Tarjan SCC; only components with an actual cycle are returned."""
-    index = 0
-    indexes: dict[str, int] = {}
-    low: dict[str, int] = {}
-    stack: list[str] = []
-    on_stack: set[str] = set()
+    """Iterative Kosaraju SCC; avoids recursion limits on large repositories."""
+    nodes = set(graph)
+    for targets in graph.values():
+        nodes.update(targets)
+    reverse: dict[str, set[str]] = defaultdict(set)
+    for source, targets in graph.items():
+        for target in targets:
+            reverse[target].add(source)
+
+    visited: set[str] = set()
+    order: list[str] = []
+    for start in sorted(nodes):
+        if start in visited:
+            continue
+        visited.add(start)
+        stack: list[tuple[str, bool]] = [(start, False)]
+        while stack:
+            node, expanded = stack.pop()
+            if expanded:
+                order.append(node)
+                continue
+            stack.append((node, True))
+            for target in sorted(graph.get(node, ()), reverse=True):
+                if target not in visited:
+                    visited.add(target)
+                    stack.append((target, False))
+
+    assigned: set[str] = set()
     components: list[tuple[str, ...]] = []
-
-    def visit(node: str) -> None:
-        nonlocal index
-        indexes[node] = low[node] = index
-        index += 1
-        stack.append(node)
-        on_stack.add(node)
-        for target in sorted(graph.get(node, ())):
-            if target not in indexes:
-                visit(target)
-                low[node] = min(low[node], low[target])
-            elif target in on_stack:
-                low[node] = min(low[node], indexes[target])
-        if low[node] == indexes[node]:
-            component: list[str] = []
-            while stack:
-                item = stack.pop()
-                on_stack.remove(item)
-                component.append(item)
-                if item == node:
-                    break
-            if len(component) > 1 or node in graph.get(node, set()):
-                components.append(tuple(sorted(component)))
-
-    for node in sorted(graph):
-        if node not in indexes:
-            visit(node)
+    for start in reversed(order):
+        if start in assigned:
+            continue
+        component: list[str] = []
+        pending = [start]
+        assigned.add(start)
+        while pending:
+            node = pending.pop()
+            component.append(node)
+            for target in reverse.get(node, ()):
+                if target not in assigned:
+                    assigned.add(target)
+                    pending.append(target)
+        if len(component) > 1 or start in graph.get(start, set()):
+            components.append(tuple(sorted(component)))
     return tuple(sorted(components))
 
 
