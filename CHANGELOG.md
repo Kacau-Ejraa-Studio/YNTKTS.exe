@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0
+
+- Added bounded static impact adapters for Python, JavaScript/TypeScript, Go, Rust, Java/Kotlin, C#, C/C++, Ruby, PHP, Dart, Elixir, Lua, and Swift.
+- Added a public analyzer protocol for host-defined language and file-type extensions.
+- Added explicit analyzer coverage and unsupported-file reporting.
+- Added deterministic adaptive effort routing with high-risk effort floors and per-mode execution budgets.
+- Added relevant project-memory context assembly for real host-provided subagents.
+- Added path-scoped verification selection that preserves the full plan when impact data is incomplete.
+- Added the `yntkts route` CLI preview and expanded multi-language and adaptive test coverage.
+- Documented static analyzer heuristics and their language-specific boundaries.
+
+
 ## 0.4.0
 
 - Added static Python change-impact analysis for transitive import dependents, affected tests, changed manifests, and unresolved paths.
