@@ -20,7 +20,7 @@ YNTKTS.exe follows least privilege and explicit approval for consequential actio
 
 ## Memory and delegated agents
 - Project memory is stored as plain text in a local SQLite database; do not persist credentials, personal secrets, or sensitive user data.
-- Common secret patterns are rejected on write, but detection is heuristic and is not a guarantee that all secrets will be caught.
+- Common secret patterns in memory values, tags, and sources are rejected on write, but detection is heuristic and is not a guarantee that all secrets will be caught.
 - Subagent delegation requires a real host-registered provider.
 - The orchestration layer rejects provider-reported file changes outside the task's declared file list, but this report check is not a sandbox. The provider must enforce write restrictions at its own tool boundary.
 - Review and research roles are treated as read-only by the orchestration contract.
