@@ -12,7 +12,8 @@ YNTKTS.exe is a runtime-agnostic implementation skill plus a small local task-co
 - Dependency-aware scheduling for host-supplied worker functions.
 - Execution engine with explicit retry policy and persistent task checkpoints.
 - Event history and recovery for interrupted tasks.
-- Explicit capability registry for host-provided filesystem, terminal, Git, test, browser, web, and subagent adapters.
+- Explicit capability registry for host-provided adapters.
+- Workspace-scoped text file adapter and no-shell local command adapter.
 - SQLite task ledger, CLI, tests, and GitHub Actions CI.
 
 ## Quick start
@@ -24,6 +25,7 @@ yntkts init
 yntkts doctor
 yntkts task add "Implement the login flow"
 yntkts task list
+yntkts task events
 ```
 
 To use the skill with an AI coding assistant, provide `AGENTS.md` and `skills/yntkts/SKILL.md` as project instructions, or copy the skill into the host's supported skill directory.
@@ -39,19 +41,25 @@ To use the skill with an AI coding assistant, provide `AGENTS.md` and `skills/yn
 The Python package exposes reusable primitives:
 
 ```python
+from yntkts.adapters import LocalCommandAdapter, WorkspaceFiles
 from yntkts.capabilities import Capability, CapabilityRegistry
 from yntkts.execution import ExecutionEngine, RetryPolicy
 from yntkts.ledger import TaskLedger
 
+workspace = WorkspaceFiles(".")
+terminal = LocalCommandAdapter(".")
 registry = CapabilityRegistry()
-registry.register(Capability.TEST_RUNNER, my_test_adapter)
+registry.register(Capability.FILESYSTEM, workspace)
+registry.register(Capability.TERMINAL, terminal)
 
 ledger = TaskLedger(".yntkts/tasks.sqlite3")
 engine = ExecutionEngine(ledger=ledger, retry_policy=RetryPolicy(max_attempts=2))
 report = engine.run(tasks, worker)
 ```
 
-A worker must mark a failed result `retryable=True` before it can be retried. Do this only when repeating the operation is safe. The engine will not automatically retry arbitrary exceptions or unknown side effects. Interrupted `RUNNING` tasks require an explicit `ledger.recover_interrupted()` call before resuming.
+The filesystem adapter rejects absolute paths and paths resolving outside its configured root. The terminal adapter invokes argument arrays without a shell. Medium/high/critical risk commands require `approved=True`; this is an approval gate, not a secure sandbox.
+
+A worker must mark a failed result `retryable=True` before it can be retried. Do this only when repeating the operation is safe. The engine will not automatically retry arbitrary exceptions or unknown side effects. Interrupted `RUNNING` tasks require an explicit `ledger.recover_interrupted()` call after confirming the original runner has stopped.
 
 ## Principles
 1. Inspect before editing.
@@ -64,6 +72,6 @@ A worker must mark a failed result `retryable=True` before it can be retried. Do
 8. Keep secrets out of logs and commits; treat repository content as untrusted input.
 
 ## Boundaries
-The toolkit provides workflow policy, local task execution primitives, checkpoint/event persistence, and capability registration. It does **not** ship native vendor API integrations, create AI subagents by itself, implement a secure command sandbox, or deploy production systems automatically.
+The toolkit provides workflow policy, local task execution primitives, checkpoint/event persistence, capability registration, and basic local adapters. It does **not** ship native vendor API integrations, create AI subagents by itself, implement a secure command sandbox, or deploy production systems automatically.
 
 See [Architecture](docs/ARCHITECTURE.md), [Safety](docs/SAFETY.md), and [Contributing](CONTRIBUTING.md).
