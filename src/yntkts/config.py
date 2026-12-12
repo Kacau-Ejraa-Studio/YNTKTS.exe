@@ -15,6 +15,7 @@ class Config:
     mode: Mode = Mode.BALANCED
     max_workers: int = 3
     database: str = ".yntkts/tasks.sqlite3"
+    memory_database: str = ".yntkts/memory.sqlite3"
 
 
 def load_config(path: Path | None = None) -> Config:
@@ -31,4 +32,12 @@ def load_config(path: Path | None = None) -> Config:
     database = str(section.get("database", ".yntkts/tasks.sqlite3"))
     if not database.strip():
         raise ValueError("database path cannot be empty")
-    return Config(mode=mode, max_workers=workers, database=database)
+    memory_database = str(section.get("memory_database", ".yntkts/memory.sqlite3"))
+    if not memory_database.strip():
+        raise ValueError("memory_database path cannot be empty")
+    return Config(
+        mode=mode,
+        max_workers=workers,
+        database=database,
+        memory_database=memory_database,
+    )
