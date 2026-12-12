@@ -19,27 +19,27 @@ yntkts handoff "Implement the search API" \
 ```bash
 # One provider
 yntkts handoff "Review the API design" --mode single \
-  --target openai=gpt-4.1 --confirm-cost
+  --target openai=<model-id> --confirm-cost
 
 # Independent parallel responses
 yntkts handoff "Propose an implementation" --mode parallel \
-  --target anthropic=claude-sonnet --target google=gemini-2.5-pro \
+  --target anthropic=<model-id> --target google=<model-id> \
   --confirm-cost
 
 # First model proposes; second model reviews
 yntkts handoff "Design the migration" --mode review \
-  --target openai=gpt-4.1 --target anthropic=claude-sonnet \
+  --target openai=<model-id> --target anthropic=<model-id> \
   --confirm-cost
 
 # Opening position, counter-position, then final response
 yntkts handoff "Evaluate the architecture" --mode debate \
-  --target openai=gpt-4.1 --target anthropic=claude-sonnet \
+  --target openai=<model-id> --target anthropic=<model-id> \
   --confirm-cost
 
 # Independent answers followed by a designated synthesis model
 yntkts handoff "Compare approaches" --mode consensus \
-  --target openai=gpt-4.1 --target anthropic=claude-sonnet \
-  --target google=gemini-2.5-pro --confirm-cost
+  --target openai=<model-id> --target anthropic=<model-id> \
+  --target google=<model-id> --confirm-cost
 ```
 
 Modes:
