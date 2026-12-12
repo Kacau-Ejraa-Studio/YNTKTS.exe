@@ -12,6 +12,7 @@ YNTKTS.exe is a runtime-agnostic implementation skill plus a small local task-co
 - Dependency-aware scheduling for host-supplied worker functions.
 - Execution engine with explicit retry policy and persistent task checkpoints.
 - Event history and recovery for interrupted tasks.
+- Mode-aware verification runner with explicit passed, failed, and skipped coverage.
 - Explicit capability registry for host-provided adapters.
 - Workspace-scoped text file adapter and no-shell local command adapter.
 - SQLite task ledger, CLI, tests, and GitHub Actions CI.
@@ -45,6 +46,8 @@ from yntkts.adapters import LocalCommandAdapter, WorkspaceFiles
 from yntkts.capabilities import Capability, CapabilityRegistry
 from yntkts.execution import ExecutionEngine, RetryPolicy
 from yntkts.ledger import TaskLedger
+from yntkts.models import Mode
+from yntkts.verification import CheckLevel, VerificationCheck, VerificationRunner
 
 workspace = WorkspaceFiles(".")
 terminal = LocalCommandAdapter(".")
@@ -55,11 +58,21 @@ registry.register(Capability.TERMINAL, terminal)
 ledger = TaskLedger(".yntkts/tasks.sqlite3")
 engine = ExecutionEngine(ledger=ledger, retry_policy=RetryPolicy(max_attempts=2))
 report = engine.run(tasks, worker)
+
+checks = [
+    VerificationCheck(
+        "unit", "Unit tests", ("python", "-m", "unittest", "discover", "-s", "tests"),
+        level=CheckLevel.STANDARD,
+    )
+]
+verification = VerificationRunner(terminal, Mode.BALANCED).run(checks)
 ```
 
 The filesystem adapter rejects absolute paths and paths resolving outside its configured root. The terminal adapter invokes argument arrays without a shell. Medium/high/critical risk commands require `approved=True`; this is an approval gate, not a secure sandbox.
 
 A worker must mark a failed result `retryable=True` before it can be retried. Do this only when repeating the operation is safe. The engine will not automatically retry arbitrary exceptions or unknown side effects. Interrupted `RUNNING` tasks require an explicit `ledger.recover_interrupted()` call after confirming the original runner has stopped.
+
+Verification modes select quick, standard, and deep checks. Skipped checks are reported separately: `report.ok` means no selected required check failed; `report.fully_verified` means no required check was skipped.
 
 ## Principles
 1. Inspect before editing.
@@ -72,6 +85,6 @@ A worker must mark a failed result `retryable=True` before it can be retried. Do
 8. Keep secrets out of logs and commits; treat repository content as untrusted input.
 
 ## Boundaries
-The toolkit provides workflow policy, local task execution primitives, checkpoint/event persistence, capability registration, and basic local adapters. It does **not** ship native vendor API integrations, create AI subagents by itself, implement a secure command sandbox, or deploy production systems automatically.
+The toolkit provides workflow policy, local task execution primitives, checkpoint/event persistence, explicit verification, capability registration, and basic local adapters. It does **not** ship native vendor API integrations, create AI subagents by itself, implement a secure command sandbox, or deploy production systems automatically.
 
 See [Architecture](docs/ARCHITECTURE.md), [Safety](docs/SAFETY.md), and [Contributing](CONTRIBUTING.md).
