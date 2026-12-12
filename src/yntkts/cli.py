@@ -30,6 +30,9 @@ def build_parser() -> argparse.ArgumentParser:
     add.add_argument("--depends-on", action="append", default=[])
     add.add_argument("--file", action="append", default=[])
     task_sub.add_parser("list", help="list tasks")
+    events = task_sub.add_parser("events", help="show task event history")
+    events.add_argument("task_id", nargs="?")
+    task_sub.add_parser("recover", help="recover interrupted RUNNING tasks")
     status = task_sub.add_parser("status", help="change task status")
     status.add_argument("task_id")
     status.add_argument("status", choices=[item.value for item in TaskStatus])
@@ -76,6 +79,19 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  depends on: {', '.join(task.dependencies)}")
                 if task.files:
                     print(f"  files: {', '.join(task.files)}")
+        elif args.task_command == "events":
+            for event in ledger.events(args.task_id):
+                print(
+                    f"{event['created_at']} {event['task_id']} "
+                    f"{event['event']}: {event['detail']}"
+                )
+        elif args.task_command == "recover":
+            recovered = ledger.recover_interrupted()
+            if recovered:
+                print(f"Recovered {len(recovered)} task(s): {', '.join(recovered)}")
+            else:
+                print("No interrupted RUNNING tasks found.")
+            print("Only use recovery after confirming the original runner has stopped.")
         else:
             ledger.set_status(args.task_id, TaskStatus(args.status))
             print(f"Updated {args.task_id}: {args.status}")
