@@ -155,13 +155,13 @@ def _dependency_names(root: Path, manifest_paths: list[Path]) -> set[str]:
             dependencies = project.get("dependencies", [])
             if isinstance(dependencies, list):
                 for item in dependencies:
-                    names.add(re.split(r"[<>=!~;\\s\\[]", str(item), maxsplit=1)[0].lower())
+                    names.add(re.split(r"[<>=!~;\s\[]", str(item), maxsplit=1)[0].lower())
             optional = project.get("optional-dependencies", {})
             if isinstance(optional, dict):
                 for entries in optional.values():
                     if isinstance(entries, list):
                         for item in entries:
-                            names.add(re.split(r"[<>=!~;\\s\\[]", str(item), maxsplit=1)[0].lower())
+                            names.add(re.split(r"[<>=!~;\s\[]", str(item), maxsplit=1)[0].lower())
             tool = data.get("tool", {})
             if not isinstance(tool, dict):
                 tool = {}
