@@ -1,24 +1,37 @@
-"""Static dependency impact analysis for Python repositories."""
+"""Static, extensible dependency impact analysis across common languages.
 
+The built-in analyzers are intentionally conservative: they inspect source text,
+never execute project code, and report unsupported files instead of guessing.
+"""
 from __future__ import annotations
 
 import ast
 import importlib.util
 import os
+import re
 from collections import defaultdict, deque
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Iterable, Protocol
 
-from .project import DEFAULT_IGNORES
+from .project import DEFAULT_IGNORES, LANGUAGE_BY_SUFFIX
 
-
-TEST_DIR_NAMES = frozenset({"test", "tests"})
-TEST_PREFIXES = ("test_",)
-TEST_SUFFIXES = ("_test", ".test", ".spec")
 MANIFEST_NAMES = frozenset({
-    "pyproject.toml", "requirements.txt", "setup.py", "setup.cfg",
+    "pyproject.toml", "requirements.txt", "setup.py", "setup.cfg", "Pipfile",
     "package.json", "Cargo.toml", "go.mod", "Gemfile", "composer.json",
-    "pom.xml", "build.gradle", "build.gradle.kts",
+    "pom.xml", "build.gradle", "build.gradle.kts", "pubspec.yaml",
+    "Package.swift", "mix.exs", "Makefile", "CMakeLists.txt",
+})
+MAX_SOURCE_BYTES = 1_000_000
+_SOURCE_EXTENSIONS = frozenset(LANGUAGE_BY_SUFFIX)
+
+# Built-in static parsers. New language integrations can implement ImportAnalyzer.
+_ANALYZED_EXTENSIONS = frozenset({
+    ".py", ".pyi",
+    ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts",
+    ".go", ".rs", ".java", ".kt", ".kts",
+    ".cs", ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh",
+    ".rb", ".php", ".dart", ".ex", ".exs", ".lua", ".swift",
 })
 
 
@@ -32,32 +45,27 @@ class ImpactReport:
     unresolved_files: tuple[str, ...]
     files_scanned: int
     truncated: bool
+    languages_analyzed: tuple[str, ...] = ()
+    unsupported_files: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)
 
 
-def _module_name(relative_path: Path) -> str | None:
-    if relative_path.suffix != ".py":
-        return None
-    parts = list(relative_path.with_suffix("").parts)
-    if parts and parts[0] == "src":
-        parts.pop(0)
-    if parts[-1] == "__init__":
-        parts.pop()
-    if not parts:
-        return None
-    return ".".join(parts)
+class ImportAnalyzer(Protocol):
+    """Extension point for a host or package to analyze another source language.
 
+    Return repository-relative paths for dependencies of the supplied file.
+    The core validates every returned path against the bounded source index.
+    """
 
-def _test_file(path: str) -> bool:
-    candidate = Path(path)
-    name = candidate.name.lower()
-    return (
-        any(part.lower() in TEST_DIR_NAMES for part in candidate.parts)
-        or name.startswith(TEST_PREFIXES)
-        or any(name.endswith(suffix + ".py") for suffix in TEST_SUFFIXES)
-    )
+    name: str
+    extensions: frozenset[str]
+
+    def dependencies(
+        self, path: Path, source: str, index: "SourceIndex"
+    ) -> Iterable[str]:
+        ...
 
 
 def _safe_relative(root: Path, item: str) -> str | None:
@@ -73,16 +81,124 @@ def _safe_relative(root: Path, item: str) -> str | None:
         return None
 
 
-def _imports(path: Path, module_name: str, module_index: dict[str, str]) -> set[str]:
+class SourceIndex:
+    """Bounded, read-only view of source paths and common module conventions."""
+
+    def __init__(self, root: Path, files: Iterable[str]) -> None:
+        self.root = root
+        self.files = tuple(sorted(set(files)))
+        self.file_set = set(self.files)
+        self.by_parent: dict[str, list[str]] = defaultdict(list)
+        self.by_stem: dict[str, list[str]] = defaultdict(list)
+        for relative in self.files:
+            path = Path(relative)
+            self.by_parent[path.parent.as_posix()].append(relative)
+            self.by_stem[path.stem].append(relative)
+
+        self.python_modules: dict[str, str] = {}
+        self.java_packages: dict[str, set[str]] = defaultdict(set)
+        self.csharp_namespaces: dict[str, set[str]] = defaultdict(set)
+        self.swift_modules: dict[str, set[str]] = defaultdict(set)
+        for relative in self.files:
+            path = Path(relative)
+            if path.suffix.lower() in {".py", ".pyi"}:
+                module = self._python_module(path)
+                if module:
+                    self.python_modules[module] = relative
+            if path.suffix.lower() in {".java", ".kt", ".kts"}:
+                source = self.read(relative)
+                package = re.search(r"(?m)^\s*package\s+([\w.]+)\s*;?", source)
+                if package:
+                    self.java_packages[package.group(1)].add(relative)
+            if path.suffix.lower() == ".cs":
+                source = self.read(relative)
+                for match in re.finditer(
+                    r"(?m)^\s*namespace\s+([\w.]+)\s*[;{]", source
+                ):
+                    self.csharp_namespaces[match.group(1)].add(relative)
+            if path.suffix.lower() == ".swift":
+                self.swift_modules[path.stem].add(relative)
+                self.swift_modules[path.parent.name].add(relative)
+
+        self.go_module = ""
+        go_mod = root / "go.mod"
+        try:
+            if go_mod.is_file() and go_mod.stat().st_size <= MAX_SOURCE_BYTES:
+                match = re.search(
+                    r"(?m)^\s*module\s+(\S+)", go_mod.read_text(encoding="utf-8")
+                )
+                if match:
+                    self.go_module = match.group(1)
+        except (OSError, UnicodeError):
+            pass
+
+    @staticmethod
+    def _python_module(path: Path) -> str | None:
+        parts = list(path.with_suffix("").parts)
+        if parts and parts[0] == "src":
+            parts.pop(0)
+        if parts and parts[-1] == "__init__":
+            parts.pop()
+        return ".".join(parts) if parts else None
+
+    def read(self, relative: str) -> str:
+        path = self.root / relative
+        try:
+            if path.stat().st_size > MAX_SOURCE_BYTES:
+                return ""
+            return path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            return ""
+
+    def resolve_relative(
+        self, importer: str, specifier: str, extensions: tuple[str, ...]
+    ) -> set[str]:
+        """Resolve a local path import, including conventional index/module files."""
+        if not specifier or "\x00" in specifier:
+            return set()
+        raw = Path(specifier)
+        if raw.is_absolute():
+            return set()
+        base = (Path(importer).parent / raw).as_posix()
+        base_path = Path(base)
+        candidates: list[str] = []
+        if base_path.suffix:
+            candidates.append(base_path.as_posix())
+        else:
+            candidates.extend(base_path.with_suffix(ext).as_posix() for ext in extensions)
+            candidates.extend(
+                (base_path / ("index" + ext)).as_posix() for ext in extensions
+            )
+            candidates.extend(
+                (base_path / ("mod" + ext)).as_posix() for ext in extensions
+            )
+        found = set()
+        for candidate in candidates:
+            safe = _safe_relative(self.root, candidate)
+            if safe in self.file_set:
+                found.add(safe)
+        return found
+
+    def resolve_package_directory(self, directory: str, extension: str) -> set[str]:
+        prefix = directory.strip("/")
+        return {
+            item for item in self.files
+            if Path(item).suffix.lower() == extension.lower()
+            and (Path(item).parent.as_posix() == prefix
+                 or Path(item).parent.as_posix().startswith(prefix + "/"))
+        }
+
+
+def _python_dependencies(relative: str, source: str, index: SourceIndex) -> set[str]:
     try:
-        source = path.read_text(encoding="utf-8")
-        tree = ast.parse(source, filename=str(path))
-    except (OSError, UnicodeError, SyntaxError):
+        tree = ast.parse(source, filename=relative)
+    except SyntaxError:
         return set()
-
+    module = SourceIndex._python_module(Path(relative))
+    if not module:
+        return set()
+    package = module if Path(relative).name == "__init__.py" else module.rpartition(".")[0]
     dependencies: set[str] = set()
-    package = module_name if path.name == "__init__.py" else module_name.rpartition(".")[0]
-
     for node in ast.walk(tree):
         candidates: list[str] = []
         if isinstance(node, ast.Import):
@@ -91,26 +207,216 @@ def _imports(path: Path, module_name: str, module_index: dict[str, str]) -> set[
             if node.level:
                 if not package:
                     continue
-                relative = "." * node.level + (node.module or "")
+                relative_name = "." * node.level + (node.module or "")
                 try:
-                    base = importlib.util.resolve_name(relative, package)
+                    base = importlib.util.resolve_name(relative_name, package)
                 except (ImportError, ValueError):
                     continue
             else:
                 base = node.module or ""
-
             if base:
                 candidates.append(base)
-            for alias in node.names:
-                if alias.name != "*":
-                    candidates.append(f"{base}.{alias.name}" if base else alias.name)
-
+            candidates.extend(
+                f"{base}.{alias.name}" if base else alias.name
+                for alias in node.names if alias.name != "*"
+            )
         for candidate in candidates:
-            target = module_index.get(candidate)
+            target = index.python_modules.get(candidate)
             if target:
                 dependencies.add(target)
-
     return dependencies
+
+
+def _javascript_dependencies(relative: str, source: str, index: SourceIndex) -> set[str]:
+    specs = re.findall(
+        r"""(?x)
+        (?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)
+        ["']([^"']+)["']
+        """, source
+    )
+    extensions = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".json")
+    result: set[str] = set()
+    for spec in specs:
+        if spec.startswith("."):
+            result.update(index.resolve_relative(relative, spec, extensions))
+    return result
+
+
+def _go_dependencies(source: str, index: SourceIndex) -> set[str]:
+    if not index.go_module:
+        return set()
+    specs = re.findall(r'"([^"]+)"', source)
+    result: set[str] = set()
+    prefix = index.go_module.rstrip("/") + "/"
+    for spec in specs:
+        if spec.startswith(prefix):
+            directory = spec[len(prefix):]
+            result.update(index.resolve_package_directory(directory, ".go"))
+    return result
+
+
+def _rust_dependencies(relative: str, source: str, index: SourceIndex) -> set[str]:
+    result: set[str] = set()
+    parent = Path(relative).parent
+    extensions = (".rs",)
+    for name in re.findall(r"(?m)^\s*(?:pub\s+)?mod\s+([A-Za-z_]\w*)\s*;", source):
+        result.update(index.resolve_relative(relative, name, extensions))
+    crate_root = Path("src")
+    for candidate_root in (Path("src/lib.rs"), Path("src/main.rs"), Path("src/bin")):
+        if (index.root / candidate_root).exists():
+            crate_root = candidate_root if candidate_root.is_dir() else candidate_root.parent
+            break
+    for match in re.finditer(r"\buse\s+((?:crate|self|super)::[\w:]+)", source):
+        parts = match.group(1).split("::")
+        if parts[0] == "crate":
+            base = crate_root
+            parts = parts[1:]
+        elif parts[0] == "self":
+            base = parent
+            parts = parts[1:]
+        else:
+            base = parent.parent
+            parts = parts[1:]
+        if not parts:
+            continue
+        candidate = (base / Path(*parts)).as_posix()
+        result.update(index.resolve_relative(relative, candidate, extensions))
+    return result
+
+
+def _jvm_dependencies(source: str, index: SourceIndex) -> set[str]:
+    result: set[str] = set()
+    for spec in re.findall(r"(?m)^\s*import\s+(?:static\s+)?([\w.*]+)\s*;?", source):
+        if spec.endswith(".*"):
+            result.update(index.java_packages.get(spec[:-2], ()))
+            continue
+        package, _, symbol = spec.rpartition(".")
+        candidates = index.java_packages.get(package, ())
+        result.update(
+            item for item in candidates if Path(item).stem == symbol
+        )
+    return result
+
+
+def _csharp_dependencies(source: str, index: SourceIndex) -> set[str]:
+    result: set[str] = set()
+    for namespace in re.findall(r"(?m)^\s*using\s+([\w.]+)\s*;", source):
+        result.update(index.csharp_namespaces.get(namespace, ()))
+    return result
+
+
+def _c_cpp_dependencies(relative: str, source: str, index: SourceIndex) -> set[str]:
+    result: set[str] = set()
+    for spec in re.findall(r'(?m)^\s*#\s*include\s+"([^"]+)"', source):
+        result.update(
+            index.resolve_relative(relative, spec, (".h", ".hpp", ".hh", ".hxx", ".c", ".cc", ".cpp"))
+        )
+    return result
+
+
+def _ruby_dependencies(relative: str, source: str, index: SourceIndex) -> set[str]:
+    result: set[str] = set()
+    for spec in re.findall(r"""require_relative\s*["']([^"']+)["']""", source):
+        result.update(index.resolve_relative(relative, spec, (".rb",)))
+    return result
+
+
+def _php_dependencies(relative: str, source: str, index: SourceIndex) -> set[str]:
+    result: set[str] = set()
+    pattern = r"""(?i)\b(?:require|require_once|include|include_once)\s*(?:\(\s*)?["']([^"']+)["']"""
+    for spec in re.findall(pattern, source):
+        if spec.startswith(("./", "../")):
+            result.update(index.resolve_relative(relative, spec, (".php", ".inc")))
+    return result
+
+
+def _dart_dependencies(relative: str, source: str, index: SourceIndex) -> set[str]:
+    result: set[str] = set()
+    specs = re.findall(r"""(?m)^\s*(?:import|export|part)\s+["']([^"']+)["']""", source)
+    for spec in specs:
+        if spec.startswith(("./", "../")):
+            result.update(index.resolve_relative(relative, spec, (".dart",)))
+        elif spec.startswith("package:"):
+            package_path = spec[len("package:"):]
+            _, _, tail = package_path.partition("/")
+            if tail:
+                result.update(index.resolve_relative("lib/__entry__.dart", "./" + tail, (".dart",)))
+    return result
+
+
+def _elixir_dependencies(relative: str, source: str, index: SourceIndex) -> set[str]:
+    result: set[str] = set()
+    for module in re.findall(r"\b(?:alias|import|require)\s+([A-Z][\w.]*)", source):
+        spec = "lib/" + module.replace(".", "/").lower()
+        target = spec + ".ex"
+        if target in index.file_set:
+            result.add(target)
+    return result
+
+
+def _lua_dependencies(source: str, index: SourceIndex) -> set[str]:
+    result: set[str] = set()
+    for module in re.findall(r"""require\s*\(?\s*["']([^"']+)["']\s*\)?""", source):
+        base = module.replace(".", "/")
+        for candidate in (base + ".lua", base + "/init.lua"):
+            if candidate in index.file_set:
+                result.add(candidate)
+    return result
+
+
+def _swift_dependencies(source: str, index: SourceIndex) -> set[str]:
+    result: set[str] = set()
+    for module in re.findall(r"(?m)^\s*import\s+([A-Za-z_]\w*)", source):
+        result.update(index.swift_modules.get(module, ()))
+    return result
+
+
+class _BuiltinAnalyzer:
+    name = "yntkts-builtin-static-analyzers"
+    extensions = _ANALYZED_EXTENSIONS
+
+    def dependencies(self, path: Path, source: str, index: SourceIndex) -> Iterable[str]:
+        relative = path.as_posix()
+        extension = path.suffix.lower()
+        if extension in {".py", ".pyi"}:
+            return _python_dependencies(relative, source, index)
+        if extension in {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"}:
+            return _javascript_dependencies(relative, source, index)
+        if extension == ".go":
+            return _go_dependencies(source, index)
+        if extension == ".rs":
+            return _rust_dependencies(relative, source, index)
+        if extension in {".java", ".kt", ".kts"}:
+            return _jvm_dependencies(source, index)
+        if extension == ".cs":
+            return _csharp_dependencies(source, index)
+        if extension in {".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh"}:
+            return _c_cpp_dependencies(relative, source, index)
+        if extension == ".rb":
+            return _ruby_dependencies(relative, source, index)
+        if extension == ".php":
+            return _php_dependencies(relative, source, index)
+        if extension == ".dart":
+            return _dart_dependencies(relative, source, index)
+        if extension in {".ex", ".exs"}:
+            return _elixir_dependencies(relative, source, index)
+        if extension == ".lua":
+            return _lua_dependencies(source, index)
+        if extension == ".swift":
+            return _swift_dependencies(source, index)
+        return ()
+
+
+def _is_test_file(relative: str) -> bool:
+    path = Path(relative)
+    name = path.name.lower()
+    return (
+        any(part.lower() in {"test", "tests", "__tests__"} for part in path.parts)
+        or name.startswith(("test_", "spec_"))
+        or name.endswith(("_test.py", "_spec.rb", ".test.js", ".test.ts",
+                          ".spec.js", ".spec.ts", "_test.go", "_test.rs",
+                          "test.java", "tests.java"))
+    )
 
 
 def analyze_impact(
@@ -120,8 +426,13 @@ def analyze_impact(
     max_files: int = 10_000,
     max_depth: int = 12,
     ignored_dirs: frozenset[str] = DEFAULT_IGNORES,
+    analyzers: Iterable[ImportAnalyzer] = (),
 ) -> ImpactReport:
-    """Find Python import dependents and likely tests without executing repository code."""
+    """Find transitive static dependents and likely tests without running project code.
+
+    Built-ins cover Python, JS/TS, Go, Rust, Java/Kotlin, C#, C/C++, Ruby, PHP,
+    Dart, Elixir, Lua, and Swift. Additional analyzers can be supplied by hosts.
+    """
     if max_files < 1:
         raise ValueError("max_files must be at least 1")
     if max_depth < 0:
@@ -134,13 +445,14 @@ def analyze_impact(
     normalized: list[str] = []
     unresolved: list[str] = []
     for changed in changed_files:
-        relative = _safe_relative(project_root, changed)
+        relative = _safe_relative(project_root, str(changed))
         if relative is None:
             unresolved.append(str(changed))
         elif relative not in normalized:
             normalized.append(relative)
 
-    python_files: list[Path] = []
+    all_files: set[str] = set()
+    source_files: set[str] = set()
     manifests: set[str] = set()
     files_scanned = 0
     truncated = False
@@ -155,7 +467,6 @@ def analyze_impact(
         ]
         if depth >= max_depth:
             directories[:] = []
-
         for filename in sorted(filenames):
             if files_scanned >= max_files:
                 truncated = True
@@ -168,40 +479,61 @@ def analyze_impact(
                 continue
             files_scanned += 1
             relative = item.relative_to(project_root).as_posix()
+            all_files.add(relative)
             if filename in MANIFEST_NAMES or (
                 filename.startswith("requirements") and filename.endswith(".txt")
             ):
                 manifests.add(relative)
-            if item.suffix == ".py":
-                python_files.append(item)
+            if item.suffix.lower() in _SOURCE_EXTENSIONS:
+                source_files.add(relative)
         if truncated:
             break
 
-    module_index: dict[str, str] = {}
-    path_to_module: dict[str, str] = {}
-    for item in python_files:
-        relative = item.relative_to(project_root).as_posix()
-        module = _module_name(Path(relative))
-        if module:
-            module_index[module] = relative
-            path_to_module[relative] = module
+    index = SourceIndex(project_root, source_files)
+    builtin = _BuiltinAnalyzer()
+    selected_analyzers: list[ImportAnalyzer] = [builtin, *tuple(analyzers)]
+    analyzer_by_extension: dict[str, ImportAnalyzer] = {}
+    for analyzer in selected_analyzers:
+        for extension in analyzer.extensions:
+            normalized_extension = extension.lower()
+            if not normalized_extension.startswith("."):
+                raise ValueError("analyzer extensions must start with a dot")
+            analyzer_by_extension[normalized_extension] = analyzer
 
     reverse_graph: dict[str, set[str]] = defaultdict(set)
-    known_files = set(path_to_module)
-    for item in python_files:
-        relative = item.relative_to(project_root).as_posix()
-        module = path_to_module.get(relative)
-        if not module:
+    analyzed_languages: set[str] = set()
+    unsupported: set[str] = set()
+    for relative in sorted(source_files):
+        extension = Path(relative).suffix.lower()
+        analyzer = analyzer_by_extension.get(extension)
+        if analyzer is None:
+            unsupported.add(relative)
             continue
-        for dependency in _imports(item, module, module_index):
-            if dependency in known_files:
-                reverse_graph[dependency].add(relative)
+        language = LANGUAGE_BY_SUFFIX.get(extension)
+        if language:
+            analyzed_languages.add(language)
+        source = index.read(relative)
+        if not source and (project_root / relative).stat().st_size > MAX_SOURCE_BYTES:
+            continue
+        try:
+            dependencies = analyzer.dependencies(Path(relative), source, index)
+        except Exception:
+            # A third-party analyzer is an extension point, not a reason to abort
+            # the whole repository scan. Its failures leave that file unexpanded.
+            continue
+        for dependency in dependencies:
+            safe = _safe_relative(project_root, str(dependency))
+            if safe and safe in source_files and safe != relative:
+                reverse_graph[safe].add(relative)
 
-    found_changed = [item for item in normalized if item in known_files]
-    unresolved.extend(item for item in normalized if item not in known_files and not (project_root / item).is_file())
+    present_changed = [item for item in normalized if item in all_files]
+    for item in normalized:
+        if item not in all_files and not (project_root / item).is_file():
+            if item not in unresolved:
+                unresolved.append(item)
 
-    impacted = set(found_changed)
-    queue = deque(found_changed)
+    impacted = set(present_changed)
+    queue = deque(present_changed)
     while queue:
         current = queue.popleft()
         for dependent in reverse_graph.get(current, ()):
@@ -209,29 +541,29 @@ def analyze_impact(
                 impacted.add(dependent)
                 queue.append(dependent)
 
-    tests = {item for item in impacted if _test_file(item)}
-    for changed in found_changed:
-        stem = Path(changed).stem
-        for known in known_files:
-            candidate = Path(known)
-            if not _test_file(known):
-                continue
-            test_stem = candidate.stem.lower()
-            if (
-                test_stem == f"test_{stem}".lower()
-                or test_stem == f"{stem}_test".lower()
-                or test_stem in {f"{stem}.test", f"{stem}.spec"}
-            ):
+    tests = {item for item in impacted if _is_test_file(item)}
+    changed_source_stems = {
+        Path(item).stem.lower() for item in present_changed
+        if item in source_files and not _is_test_file(item)
+    }
+    for known in source_files:
+        if _is_test_file(known):
+            stem = Path(known).stem.lower()
+            if any(stem in {
+                f"test_{changed}", f"{changed}_test", f"spec_{changed}",
+                f"{changed}.test", f"{changed}.spec",
+            } for changed in changed_source_stems):
                 tests.add(known)
 
-    related_manifests = set(normalized) & manifests
     return ImpactReport(
         root=str(project_root),
         changed_files=tuple(normalized),
         impacted_files=tuple(sorted(impacted)),
         recommended_tests=tuple(sorted(tests)),
-        related_manifests=tuple(sorted(related_manifests)),
+        related_manifests=tuple(sorted(set(normalized) & manifests)),
         unresolved_files=tuple(sorted(set(unresolved))),
         files_scanned=files_scanned,
         truncated=truncated,
+        languages_analyzed=tuple(sorted(analyzed_languages)),
+        unsupported_files=tuple(sorted(unsupported)),
     )
