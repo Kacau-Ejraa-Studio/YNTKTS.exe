@@ -83,9 +83,9 @@ class ProviderClient:
                 raise ProviderError("Anthropic response did not contain text.") from None
         if self.spec.style is APIStyle.GEMINI:
             headers = {"content-type": "application/json"}
-            url = f"{self.base_url}/models/{model}:generateContent"
             if self.api_key:
-                url += "?key=" + self.api_key
+                headers["x-goog-api-key"] = self.api_key
+            url = f"{self.base_url}/models/{model}:generateContent"
             data = self._request(url, {
                 "systemInstruction": {"parts": [{"text": system}]},
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],

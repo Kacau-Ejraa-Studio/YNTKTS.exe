@@ -55,7 +55,8 @@ class ProviderCatalogTests(unittest.TestCase):
         with patch("yntkts.providers.client.urlopen", return_value=FakeResponse(payload)) as opened:
             result = ProviderClient("google", api_key="secret").complete("gemini-model", "hi")
         self.assertEqual(result.content, "gemini response")
-        self.assertIn(":generateContent?key=secret", opened.call_args.args[0].full_url)
+        self.assertTrue(opened.call_args.args[0].full_url.endswith(":generateContent"))
+        self.assertEqual(opened.call_args.args[0].get_header("X-goog-api-key"), "secret")
 
     def test_missing_key_and_custom_endpoint(self):
         with self.assertRaises(ProviderError):
