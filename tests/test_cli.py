@@ -29,9 +29,9 @@ class CliTests(unittest.TestCase):
             root = Path(directory)
             (root / "src" / "pkg").mkdir(parents=True)
             (root / "src" / "pkg" / "__init__.py").write_text("", encoding="utf-8")
-            (root / "src" / "pkg" / "core.py").write_text("VALUE = 1\\n", encoding="utf-8")
+            (root / "src" / "pkg" / "core.py").write_text("VALUE = 1\n", encoding="utf-8")
             (root / "src" / "pkg" / "service.py").write_text(
-                "from pkg.core import VALUE\\n", encoding="utf-8"
+                "from pkg.core import VALUE\n", encoding="utf-8"
             )
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
@@ -49,7 +49,7 @@ class CliTests(unittest.TestCase):
                 os.chdir(directory)
                 Path(".yntkts").mkdir()
                 Path(".yntkts/config.toml").write_text(
-                    '[yntkts]\\nmemory_database = ".yntkts/memory.sqlite3"\\n',
+                    '[yntkts]\nmemory_database = ".yntkts/memory.sqlite3"\n',
                     encoding="utf-8",
                 )
                 with contextlib.redirect_stdout(output):
