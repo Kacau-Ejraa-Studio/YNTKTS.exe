@@ -25,22 +25,25 @@ class ExecutionReport:
     results: tuple[WorkerResult, ...]
     completed_before_run: tuple[str, ...] = ()
     failed_before_run: tuple[str, ...] = ()
+    blocked_before_run: tuple[str, ...] = ()
 
     @property
     def succeeded(self) -> int:
-        return sum(result.success for result in self.results)
+        return len(self.completed_before_run) + sum(result.success for result in self.results)
 
     @property
     def failed(self) -> int:
-        return sum(not result.success and not result.blocked for result in self.results)
+        return len(self.failed_before_run) + sum(
+            not result.success and not result.blocked for result in self.results
+        )
 
     @property
     def blocked(self) -> int:
-        return sum(result.blocked for result in self.results)
+        return len(self.blocked_before_run) + sum(result.blocked for result in self.results)
 
     @property
     def ok(self) -> bool:
-        return self.failed == 0 and self.blocked == 0 and not self.failed_before_run
+        return self.failed == 0 and self.blocked == 0
 
 
 class ExecutionEngine:
@@ -60,6 +63,7 @@ class ExecutionEngine:
         self.scheduler._validate(tasks)
         completed_before: set[str] = set()
         failed_before: set[str] = set()
+        blocked_before: set[str] = set()
 
         if self.ledger is not None:
             stored = {task.id: task for task in self.ledger.list()}
@@ -82,7 +86,11 @@ class ExecutionEngine:
             }
             failed_before = {
                 task_id for task_id in requested
-                if stored[task_id].status in {TaskStatus.FAILED, TaskStatus.BLOCKED}
+                if stored[task_id].status == TaskStatus.FAILED
+            }
+            blocked_before = {
+                task_id for task_id in requested
+                if stored[task_id].status == TaskStatus.BLOCKED
             }
 
         def execute(task: Task) -> WorkerResult:
@@ -142,7 +150,7 @@ class ExecutionEngine:
         results = self.scheduler.run(
             tasks, execute,
             completed=completed_before,
-            failed=failed_before,
+            failed=failed_before | blocked_before,
         )
 
         if self.ledger is not None:
@@ -162,4 +170,5 @@ class ExecutionEngine:
             tuple(results),
             tuple(sorted(completed_before)),
             tuple(sorted(failed_before)),
+            tuple(sorted(blocked_before)),
         )
