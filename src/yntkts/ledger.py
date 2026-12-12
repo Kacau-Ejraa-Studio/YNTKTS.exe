@@ -6,6 +6,7 @@ import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from collections.abc import Iterable
 from uuid import uuid4
 
 from .models import Task, TaskStatus
@@ -111,13 +112,23 @@ class TaskLedger:
                 ).fetchall()
         return [dict(row) for row in rows]
 
-    def recover_interrupted(self) -> list[str]:
-        """Return RUNNING tasks to PENDING after an interrupted process."""
+    def recover_interrupted(self, task_ids: Iterable[str] | None = None) -> list[str]:
+        """Return selected RUNNING tasks to PENDING after confirming their runner stopped."""
         recovered: list[str] = []
         with closing(self._connect()) as connection, connection:
-            rows = connection.execute(
-                "SELECT id FROM tasks WHERE status = ?", (TaskStatus.RUNNING.value,)
-            ).fetchall()
+            if task_ids is None:
+                rows = connection.execute(
+                    "SELECT id FROM tasks WHERE status = ?", (TaskStatus.RUNNING.value,)
+                ).fetchall()
+            else:
+                selected = tuple(dict.fromkeys(task_ids))
+                if not selected:
+                    return []
+                placeholders = ",".join("?" for _ in selected)
+                rows = connection.execute(
+                    f"SELECT id FROM tasks WHERE status = ? AND id IN ({placeholders})",
+                    (TaskStatus.RUNNING.value, *selected),
+                ).fetchall()
             for row in rows:
                 task_id = row["id"]
                 connection.execute(
