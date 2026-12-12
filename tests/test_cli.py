@@ -27,7 +27,7 @@ class CliTests(unittest.TestCase):
                     self.assertEqual(main(["task", "events", task.id]), 0)
                     self.assertEqual(main(["task", "recover"]), 0)
                 self.assertEqual(ledger.list()[0].status, TaskStatus.PENDING)
-                self.assertIn("attempt", output.getvalue())
+                self.assertIn("created", output.getvalue())
                 self.assertIn("Recovered 1 task(s)", output.getvalue())
             finally:
                 os.chdir(previous)
