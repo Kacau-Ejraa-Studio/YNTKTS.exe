@@ -7,8 +7,9 @@
 3. **State layer:** `ledger.py` stores tasks and an append-only task event history in SQLite.
 4. **Scheduling layer:** `orchestrator.py` respects task dependencies and declared shared-file conflicts.
 5. **Execution layer:** `execution.py` records attempts, retries only explicitly retryable failures, and resumes from persisted task status.
-6. **Capability layer:** `capabilities.py` tracks adapters explicitly supplied by the host.
-7. **CLI layer:** initialization, diagnostics, task tracking, and command assessment.
+6. **Adapter layer:** `adapters.py` offers workspace-scoped text access and no-shell subprocess execution.
+7. **Capability layer:** `capabilities.py` tracks adapters explicitly supplied by the host.
+8. **CLI layer:** initialization, diagnostics, task tracking, event inspection, recovery, and command assessment.
 
 ## Execution lifecycle
 
@@ -18,6 +19,15 @@
 - Generic exceptions are not retried by default because side effects may already have occurred.
 - The ledger records task creation, status changes, attempts, retries, and completion.
 - A process interrupted while a task is `RUNNING` requires explicit recovery. The engine refuses to silently run it twice.
+- Completed checkpoints are skipped. Previously failed tasks must be explicitly reset to `pending` before a deliberate retry.
+
+## Adapter boundaries
+
+- Workspace file paths are resolved and checked against the configured root.
+- Local commands are passed as argument arrays with `shell=False`.
+- Medium, high, and critical risk commands require explicit approval.
+- Output is truncated and likely credential values are redacted.
+- These controls reduce accidental misuse; they are not a secure sandbox against hostile code or processes.
 
 ## Deliberate boundaries
 
