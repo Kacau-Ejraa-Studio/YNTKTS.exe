@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from . import __version__
 from .config import load_config
 from .ledger import TaskLedger
 from .models import TaskStatus
+from .project import inspect_project
 from .safety import assess_command
 
 
@@ -23,6 +25,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("init", help="create starter project configuration")
     sub.add_parser("doctor", help="check local configuration and capabilities")
+    inspect = sub.add_parser("inspect", help="summarize a repository's structure and stack")
+    inspect.add_argument("path", nargs="?", default=".")
+    inspect.add_argument("--json", action="store_true", dest="as_json")
+    inspect.add_argument("--max-files", type=int, default=5000)
+    inspect.add_argument("--max-depth", type=int, default=8)
     task = sub.add_parser("task", help="manage local implementation tasks")
     task_sub = task.add_subparsers(dest="task_command", required=True)
     add = task_sub.add_parser("add", help="add a task")
@@ -66,6 +73,26 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Configured worker limit: {config.max_workers}")
         print(f"Task ledger: {ledger.path}")
         print("AI subagents: not detected by the local CLI")
+        return 0
+    if args.command == "inspect":
+        try:
+            profile = inspect_project(
+                args.path, max_files=args.max_files, max_depth=args.max_depth
+            )
+        except (OSError, ValueError) as exc:
+            print(f"Project inspection failed: {exc}", file=sys.stderr)
+            return 1
+        if args.as_json:
+            print(json.dumps(profile.to_dict(), indent=2))
+        else:
+            print(f"Project: {profile.root}")
+            print(f"Files scanned: {profile.files_scanned}"
+                  + (" (scan limit reached)" if profile.truncated else ""))
+            print(f"Languages: {', '.join(profile.languages) or 'not detected'}")
+            print(f"Ecosystems: {', '.join(profile.ecosystems) or 'not detected'}")
+            print(f"Frameworks: {', '.join(profile.frameworks) or 'not detected'}")
+            print(f"Package managers: {', '.join(profile.package_managers) or 'not detected'}")
+            print(f"Manifests: {', '.join(profile.manifests) or 'none found'}")
         return 0
     if args.command == "task":
         ledger = _ledger()
