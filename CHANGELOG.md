@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Safe change pipeline
+
+- Added approval-gated, bounded workspace change sets with no-write previews, optimistic SHA-256 conflict checks, staged per-file replacement, and best-effort rollback.
+- Added optional verification-backed apply with rollback on required check failures, while refusing to overwrite external edits during rollback.
+- Added CLI preview/apply commands; applying requires an explicit --approve flag.
+- Made retry policy suppress retries for tasks not explicitly marked idempotent by default.
+
+
 ## 0.7.0 — Agent Runtime Foundation
 
 - Added unified YNTKTS agent facade and independent execution, communication, question, moderation, persona, and notification settings.

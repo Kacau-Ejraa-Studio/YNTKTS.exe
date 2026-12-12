@@ -15,7 +15,7 @@ class ExecutionTests(unittest.TestCase):
     def test_retries_only_explicitly_retryable_results(self):
         with tempfile.TemporaryDirectory() as directory:
             ledger = self.make_ledger(directory)
-            task = ledger.add("compile")
+            task = ledger.add("compile", metadata={"idempotent": "true"})
             attempts = {"count": 0}
 
             def worker(item):
@@ -34,6 +34,47 @@ class ExecutionTests(unittest.TestCase):
             self.assertEqual(attempts["count"], 2)
             self.assertEqual(ledger.list()[0].status, TaskStatus.DONE)
             self.assertIn("retry_scheduled", [event["event"] for event in ledger.events(task.id)])
+
+
+    def test_non_idempotent_task_does_not_retry_by_default(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = self.make_ledger(directory)
+            task = ledger.add("send notification")
+            attempts = {"count": 0}
+
+            def worker(item):
+                attempts["count"] += 1
+                return WorkerResult(item.id, False, error="uncertain result", retryable=True)
+
+            report = ExecutionEngine(
+                ledger=ledger, retry_policy=RetryPolicy(max_attempts=3)
+            ).run([task], worker)
+
+            self.assertEqual(report.results[0].attempts, 1)
+            self.assertEqual(attempts["count"], 1)
+            self.assertIn(
+                "retry_suppressed",
+                [event["event"] for event in ledger.events(task.id)],
+            )
+
+    def test_retry_can_be_explicitly_configured_without_idempotency_marker(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = self.make_ledger(directory)
+            task = ledger.add("controlled retry")
+            attempts = {"count": 0}
+
+            def worker(item):
+                attempts["count"] += 1
+                if attempts["count"] == 1:
+                    return WorkerResult(item.id, False, retryable=True)
+                return WorkerResult(item.id, True)
+
+            report = ExecutionEngine(
+                ledger=ledger,
+                retry_policy=RetryPolicy(max_attempts=2, require_idempotent=False),
+            ).run([task], worker)
+            self.assertTrue(report.ok)
+            self.assertEqual(report.results[0].attempts, 2)
 
     def test_failed_dependency_blocks_dependent_task(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -11,6 +11,10 @@ from . import __version__
 from .adaptive import choose_effort
 from .architecture import build_architecture_graph
 from .context import ContextManager
+from .changeset import (
+    ChangeSet, ChangeSetApplier, ChangeSetApplyError,
+    ChangeSetApprovalRequired, ChangeSetConflict, FileChange,
+)
 from .handoff import HandoffBuilder, HandoffMode
 from .intelligence import analyze_request
 from .ledger import TaskLedger
@@ -44,6 +48,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("init", help="create starter configuration and context files")
     sub.add_parser("doctor", help="check local configuration and capabilities")
+
+    changeset = sub.add_parser("changeset", help="preview or apply an approved workspace change set")
+    changeset_sub = changeset.add_subparsers(dest="changeset_command", required=True)
+    for action in ("preview", "apply"):
+        changeset_action = changeset_sub.add_parser(action)
+        changeset_action.add_argument("spec", help="JSON file describing the proposed file changes")
+        changeset_action.add_argument("--json", action="store_true", dest="as_json")
+        if action == "apply":
+            changeset_action.add_argument("--approve", action="store_true", help="explicitly approve workspace file changes")
 
     providers = sub.add_parser("providers", help="list and search supported AI providers")
     providers.add_argument("--search", default="")
@@ -170,6 +183,59 @@ def _print_memories(entries) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+
+    if args.command == "changeset":
+        try:
+            raw = json.loads(Path(args.spec).read_text(encoding="utf-8"))
+            if not isinstance(raw, dict) or set(raw) != {"summary", "changes"}:
+                raise ValueError("change set JSON must contain exactly summary and changes")
+            if not isinstance(raw["summary"], str) or not isinstance(raw["changes"], list):
+                raise ValueError("summary must be text and changes must be a list")
+            changes = []
+            for item in raw["changes"]:
+                if not isinstance(item, dict) or set(item) - {"path", "content", "expected_sha256"}:
+                    raise ValueError("each change must contain only path, content, and optional expected_sha256")
+                if "path" not in item or "content" not in item:
+                    raise ValueError("each change requires path and content (use null for deletion)")
+                changes.append(FileChange(
+                    path=item["path"],
+                    content=item["content"],
+                    expected_sha256=item.get("expected_sha256"),
+                ))
+            plan = ChangeSet(raw["summary"], tuple(changes))
+            applier = ChangeSetApplier(_root())
+            if args.changeset_command == "preview":
+                preview = applier.preview(plan)
+                if args.as_json:
+                    print(json.dumps(preview.to_dict(), indent=2))
+                else:
+                    print(f"Change set: {preview.change_set_id} — {preview.summary}")
+                    for item in preview.items:
+                        print(f"{item.action:7} {item.path} ({item.before_bytes} -> {item.after_bytes} bytes)")
+                    print(f"Total data: {preview.total_bytes} bytes")
+                    print("No files were changed. Use changeset apply with --approve after reviewing.")
+                return 0
+            if not args.approve:
+                print("No files changed: review the preview, then pass --approve to apply.", file=sys.stderr)
+                return 2
+            result = applier.apply(plan, approved=True)
+            payload = {
+                "change_set_id": result.change_set_id,
+                "applied_paths": list(result.applied_paths),
+                "rolled_back": result.rolled_back,
+            }
+            if args.as_json:
+                print(json.dumps(payload, indent=2))
+            else:
+                print(f"Applied {len(result.applied_paths)} file change(s): " + ", ".join(result.applied_paths))
+            return 0
+        except (OSError, ValueError, TypeError, KeyError, ChangeSetConflict,
+                ChangeSetApprovalRequired, json.JSONDecodeError) as exc:
+            print(f"Change set rejected: {type(exc).__name__}: {exc}", file=sys.stderr)
+            return 2
+        except ChangeSetApplyError as exc:
+            print(f"Change set failed: {exc}", file=sys.stderr)
+            return 1
 
     if args.command == "init":
         config_dir = _root() / ".yntkts"

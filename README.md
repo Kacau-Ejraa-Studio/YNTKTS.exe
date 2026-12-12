@@ -120,3 +120,17 @@ See [Architecture](docs/ARCHITECTURE.md), [Safety](docs/SAFETY.md), [Integration
 ## AI providers
 
 YNTKTS includes a provider catalogue and routing layer for hosted, regional, local, and self-hosted AI endpoints. Run `yntkts providers` to browse the catalogue and `yntkts providers --search local` to filter it. See [Provider Compatibility](docs/PROVIDERS.md) for adapter coverage and limitations.
+
+
+## Approval-gated change sets
+
+Model-proposed text changes can be reviewed before any workspace mutation:
+
+~~~bash
+yntkts changeset preview changes.json
+yntkts changeset apply changes.json --approve
+~~~
+
+Updates and deletions require SHA-256 preconditions; creates never overwrite.
+The Python API can run verification checks and roll back on required failures.
+See [Workspace Change Sets](docs/CHANGESETS.md).
