@@ -50,11 +50,13 @@ Speed is not recklessness. Never omit essential safeguards or meaningful regress
 6. If unavailable, work sequentially; never simulate a swarm in prose.
 
 ## 7. Execute and recover
-- Use the execution engine for dependency-aware task graphs when a worker callable is available.
+- Use the scheduler for task dependency ordering and the execution engine for lifecycle tracking.
+- Use workspace-scoped file access when available; use argv-based terminal execution with no shell by default.
+- Medium/high/critical commands require explicit approval through the local command adapter.
 - Keep retries disabled by default. A worker must explicitly mark a failure retryable, and only when the operation is safe to repeat.
-- Use the task ledger as a local checkpoint and audit trail.
-- After an interrupted process, inspect task events and call the ledger's explicit recovery operation before resuming tasks left in RUNNING state.
-- Do not automatically repeat work with unknown side effects.
+- Use the task ledger as a local checkpoint and event history.
+- After an interrupted process, confirm its runner has stopped and explicitly recover RUNNING tasks before resuming.
+- Reset FAILED/BLOCKED tasks deliberately before retrying them.
 
 ## 8. Verify by risk
 - Discover canonical project checks.
