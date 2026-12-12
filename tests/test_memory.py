@@ -44,6 +44,20 @@ class MemoryStoreTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 store.remember(MemoryKind.NOTE, "credential", "api_key=example123")
 
+    def test_secret_like_tags_and_sources_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = self.make_store(directory)
+            with self.assertRaises(ValueError):
+                store.remember(
+                    MemoryKind.NOTE, "tag-secret", "safe text",
+                    tags=("api_key=example123",),
+                )
+            with self.assertRaises(ValueError):
+                store.remember(
+                    MemoryKind.NOTE, "source-secret", "safe text",
+                    source="password=example123",
+                )
+
     def test_forget_only_removes_target_scope(self):
         with tempfile.TemporaryDirectory() as directory:
             store = self.make_store(directory)
