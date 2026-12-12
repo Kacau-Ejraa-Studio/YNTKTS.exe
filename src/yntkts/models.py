@@ -1,4 +1,4 @@
-"""Shared data models."""
+"""Shared data models for planning and execution."""
 
 from __future__ import annotations
 
@@ -44,6 +44,9 @@ class WorkerResult:
     success: bool
     summary: str = ""
     error: str | None = None
+    retryable: bool = False
+    blocked: bool = False
+    attempts: int = 1
 
 
 Worker = Callable[[Task], WorkerResult]

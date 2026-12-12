@@ -1,0 +1,8 @@
+---
+description: YNTKTS.exe implementation contract for repository work
+alwaysApply: true
+---
+
+Follow the repository-wide instructions in `@AGENTS.md`. For implementation tasks, also read `@skills/yntkts/SKILL.md` and apply its Speed, Balanced, or Thorough workflow according to risk.
+
+Do not assume tools, terminal access, subagents, or external integrations exist unless the current Cursor session exposes them. Keep changes focused, verify behavior, and report checks honestly.
