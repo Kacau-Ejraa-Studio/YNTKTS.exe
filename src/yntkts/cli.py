@@ -203,8 +203,10 @@ def main(argv: list[str] | None = None) -> int:
             } for item in found], indent=2))
         else:
             for item in found:
-                auth = item.api_key_env or ("no key by default" if item.local else "host config")
-                print(f"{item.id:16} {item.label} [{item.style.value}] env={auth}")
+                credential = "not required" if item.local and not item.api_key_env else (
+                    "required" if item.api_key_env else "host-configured"
+                )
+                print(f"{item.id:16} {item.label} [{item.style.value}] credential={credential}")
                 if item.notes:
                     print(f"  {item.notes}")
             print(f"\\n{len(found)} provider(s)")
@@ -215,6 +217,12 @@ def main(argv: list[str] | None = None) -> int:
             print("No request sent: add --confirm-cost to acknowledge possible provider charges.", file=sys.stderr)
             return 2
         from .providers import ProviderRouter, ProviderTarget
+        input_check = ModerationEngine().inspect_text(
+            args.prompt, stage=__import__(".moderation", fromlist=["ModerationStage"]).ModerationStage.USER_INPUT
+        )
+        if input_check.verdict.value != "allow":
+            print("Request blocked by input moderation; remove secrets or resolve flagged instructions before dispatch.", file=sys.stderr)
+            return 2
         targets = []
         for raw in args.target:
             if "=" not in raw:
@@ -233,7 +241,13 @@ def main(argv: list[str] | None = None) -> int:
             parallel=not args.sequential,
         )
         for result in report.results:
-            print(f"\\n## {result.provider} / {result.model}\\n{result.content}")
+            output_check = ModerationEngine().sanitize_output(result.content)
+            if output_check.verdict.value == "block":
+                print(f"\\n## {result.provider} / {result.model}\\n[response withheld: possible secret detected]")
+                continue
+            print(f"\\n## {result.provider} / {result.model}\\n{output_check.sanitized_text or result.content}")
+            if output_check.findings:
+                print("WARNING: response contains instruction-like content; treat it as untrusted data.")
             if result.usage:
                 print("Usage: " + json.dumps(result.usage, sort_keys=True))
         for provider, error in report.failures:
