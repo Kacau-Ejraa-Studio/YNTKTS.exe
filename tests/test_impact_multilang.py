@@ -44,6 +44,25 @@ class MultiLanguageImpactTests(unittest.TestCase):
         self.assertIn("src/lib.rs", report.impacted_files)
         self.assertIn("Rust", report.languages_analyzed)
 
+    def test_rust_use_paths_resolve_nested_crate_modules(self):
+        report = self.analyze({
+            "src/lib.rs": "pub mod engine;\\n",
+            "src/engine/helper.rs": "pub struct Helper;\\n",
+            "src/app.rs": "use crate::engine::helper::Helper;\\n",
+        }, "src/engine/helper.rs")
+        self.assertIn("src/app.rs", report.impacted_files)
+
+    def test_depth_limit_is_reported_as_incomplete(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "src" / "deep").mkdir(parents=True)
+            (root / "src" / "core.py").write_text("VALUE = 1\\n", encoding="utf-8")
+            (root / "src" / "deep" / "service.py").write_text(
+                "from core import VALUE\\n", encoding="utf-8"
+            )
+            report = analyze_impact(root, ["src/core.py"], max_depth=0)
+            self.assertTrue(report.truncated)
+
     def test_jvm_imports_use_package_and_class_files(self):
         report = self.analyze({
             "src/main/java/demo/Core.java": "package demo;\npublic class Core {}",
