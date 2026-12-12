@@ -60,6 +60,7 @@ class Scheduler:
             raise ValueError("a task cannot be both completed and failed")
 
         pending = all_ids - completed_ids - failed_ids
+        results: list[WorkerResult] = []
         while pending:
             ready = [
                 task for task in tasks
