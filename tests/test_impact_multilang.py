@@ -17,10 +17,10 @@ class MultiLanguageImpactTests(unittest.TestCase):
 
     def test_javascript_relative_imports_and_transitive_dependents(self):
         report = self.analyze({
-            "src/core.ts": "export const answer = 42\\n",
-            "src/service.ts": "import { answer } from './core';\\n",
-            "src/main.ts": "import { run } from './service';\\n",
-            "src/main.test.ts": "import './core';\\n",
+            "src/core.ts": "export const answer = 42\n",
+            "src/service.ts": "import { answer } from './core';\n",
+            "src/main.ts": "import { run } from './service';\n",
+            "src/main.test.ts": "import './core';\n",
         }, "src/core.ts")
         self.assertIn("src/service.ts", report.impacted_files)
         self.assertIn("src/main.ts", report.impacted_files)
@@ -29,33 +29,33 @@ class MultiLanguageImpactTests(unittest.TestCase):
 
     def test_go_module_imports_map_to_package_files(self):
         report = self.analyze({
-            "go.mod": "module example.com/demo\\ngo 1.22\\n",
-            "internal/core/core.go": "package core\\n",
-            "internal/api/api.go": 'package api\\nimport "example.com/demo/internal/core"\\n',
+            "go.mod": "module example.com/demo\ngo 1.22\n",
+            "internal/core/core.go": "package core\n",
+            "internal/api/api.go": 'package api\nimport "example.com/demo/internal/core"\n',
         }, "internal/core/core.go")
         self.assertIn("internal/api/api.go", report.impacted_files)
         self.assertIn("Go", report.languages_analyzed)
 
     def test_rust_module_declaration(self):
         report = self.analyze({
-            "src/lib.rs": "mod engine;\\n",
-            "src/engine.rs": "pub fn run() {}\\n",
+            "src/lib.rs": "mod engine;\n",
+            "src/engine.rs": "pub fn run() {}\n",
         }, "src/engine.rs")
         self.assertIn("src/lib.rs", report.impacted_files)
         self.assertIn("Rust", report.languages_analyzed)
 
     def test_jvm_imports_use_package_and_class_files(self):
         report = self.analyze({
-            "src/main/java/demo/Core.java": "package demo;\\npublic class Core {}",
-            "src/main/java/demo/Service.java": "package demo;\\nimport demo.Core;\\nclass Service {}",
+            "src/main/java/demo/Core.java": "package demo;\npublic class Core {}",
+            "src/main/java/demo/Service.java": "package demo;\nimport demo.Core;\nclass Service {}",
         }, "src/main/java/demo/Core.java")
         self.assertIn("src/main/java/demo/Service.java", report.impacted_files)
         self.assertIn("Java", report.languages_analyzed)
 
     def test_c_and_cpp_quoted_includes(self):
         report = self.analyze({
-            "include/core.h": "#pragma once\\n",
-            "src/main.c": '#include "../include/core.h"\\nint main(void) { return 0; }',
+            "include/core.h": "#pragma once\n",
+            "src/main.c": '#include "../include/core.h"\nint main(void) { return 0; }',
         }, "include/core.h")
         self.assertIn("src/main.c", report.impacted_files)
 
@@ -75,8 +75,8 @@ class MultiLanguageImpactTests(unittest.TestCase):
                 return set()
 
         report = self.analyze({
-            "shared.ini": "[core]\\n",
-            "app.ini": "imports=shared.ini\\n",
+            "shared.ini": "[core]\n",
+            "app.ini": "imports=shared.ini\n",
         }, "shared.ini", extra=(IniAnalyzer(),))
         self.assertIn("app.ini", report.impacted_files)
         self.assertEqual(report.unsupported_files, ())
