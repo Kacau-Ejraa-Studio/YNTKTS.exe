@@ -1,4 +1,4 @@
-"""Command-line interface."""
+"""Command-line interface for the YNTKTS agent and local project tools."""
 
 from __future__ import annotations
 
@@ -10,29 +10,44 @@ from pathlib import Path
 from . import __version__
 from .adaptive import choose_effort
 from .architecture import build_architecture_graph
-from .config import load_config
-from .impact import analyze_impact
+from .context import ContextManager
+from .handoff import HandoffBuilder, HandoffMode
+from .intelligence import analyze_request
 from .ledger import TaskLedger
 from .memory import MemoryKind, MemoryStore
 from .models import TaskStatus
+from .moderation import ModerationEngine
 from .project import inspect_project
+from .runtime import YNTKTSAgent
 from .safety import assess_command
+from .settings import (
+    AgentSettings, ExecutionMode, SetupChoice, load_settings, save_settings,
+)
+
+
+def _root() -> Path:
+    return Path.cwd()
 
 
 def _ledger() -> TaskLedger:
-    return TaskLedger(load_config().database)
+    return TaskLedger(_root() / ".yntkts" / "tasks.sqlite3")
 
 
 def _memory() -> MemoryStore:
-    return MemoryStore(load_config().memory_database)
+    return MemoryStore(_root() / ".yntkts" / "memory.sqlite3")
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="yntkts", description="YNTKTS.exe project toolkit")
+    parser = argparse.ArgumentParser(prog="yntkts", description="YNTKTS.exe implementation agent")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("init", help="create starter project configuration")
+
+    sub.add_parser("init", help="create starter configuration and context files")
     sub.add_parser("doctor", help="check local configuration and capabilities")
+    sub.add_parser("status", help="show agent configuration and unfinished work")
+
+    setup = sub.add_parser("setup", help="initialize or defer project context setup")
+    setup.add_argument("choice", nargs="?", choices=[item.value for item in SetupChoice], default="quick")
 
     inspect = sub.add_parser("inspect", help="summarize a repository's structure and stack")
     inspect.add_argument("path", nargs="?", default=".")
@@ -41,67 +56,92 @@ def build_parser() -> argparse.ArgumentParser:
     inspect.add_argument("--max-depth", type=int, default=8)
 
     impact = sub.add_parser("impact", help="find files and tests affected by changed paths")
-    impact.add_argument("files", nargs="+", help="changed repository-relative file paths")
+    impact.add_argument("files", nargs="+")
     impact.add_argument("--root", default=".")
     impact.add_argument("--json", action="store_true", dest="as_json")
     impact.add_argument("--max-files", type=int, default=10000)
     impact.add_argument("--max-depth", type=int, default=12)
 
-    architecture = sub.add_parser(
-        "architecture", help="map repository dependencies, language clusters, and cycles"
-    )
+    architecture = sub.add_parser("architecture", help="map repository dependencies and cycles")
     architecture.add_argument("path", nargs="?", default=".")
     architecture.add_argument("--json", action="store_true", dest="as_json")
     architecture.add_argument("--max-files", type=int, default=10000)
     architecture.add_argument("--max-depth", type=int, default=12)
 
-    route = sub.add_parser("route", help="recommend an effort mode and execution budget")
+    route = sub.add_parser("route", help="recommend effort mode and execution budget")
     route.add_argument("goal")
     route.add_argument("--file", action="append", default=[])
     route.add_argument("--changed-lines", type=int)
     route.add_argument("--mode", choices=("speed", "balanced", "thorough"))
     route.add_argument("--json", action="store_true", dest="as_json")
 
+    request = sub.add_parser("request", help="normalize a request and extract its requirements")
+    request.add_argument("prompt")
+
+    settings = sub.add_parser("settings", help="view or change independent agent settings")
+    settings_sub = settings.add_subparsers(dest="settings_command", required=True)
+    settings_sub.add_parser("show", help="show current settings")
+    update = settings_sub.add_parser("set", help="set one setting")
+    update.add_argument("section", choices=("agent", "communication", "moderation", "personality", "notifications"))
+    update.add_argument("key")
+    update.add_argument("value")
+
+    handoff = sub.add_parser("handoff", help="prepare a portable multi-model task package")
+    handoff.add_argument("task")
+    handoff.add_argument("--criterion", action="append", default=[])
+    handoff.add_argument("--context", action="append", default=[])
+    handoff.add_argument("--file", action="append", default=[])
+    handoff.add_argument("--constraint", action="append", default=[])
+    handoff.add_argument("--verify", action="append", default=[])
+    handoff.add_argument("--provider", action="append", default=[])
+    handoff.add_argument("--mode", choices=[item.value for item in HandoffMode], default="manual")
+    handoff.add_argument("--json", action="store_true", dest="as_json")
+
     memory = sub.add_parser("memory", help="store and search persistent project memory")
     memory_sub = memory.add_subparsers(dest="memory_command", required=True)
     kinds = [kind.value for kind in MemoryKind]
-    remember = memory_sub.add_parser("add", help="remember a convention, decision, or fact")
+    remember = memory_sub.add_parser("add")
     remember.add_argument("kind", choices=kinds)
     remember.add_argument("key")
     remember.add_argument("value")
     remember.add_argument("--scope", default="project")
     remember.add_argument("--tag", action="append", default=[])
     remember.add_argument("--source", default="")
-    listing = memory_sub.add_parser("list", help="list saved project memories")
+    listing = memory_sub.add_parser("list")
     listing.add_argument("--scope", default="project")
     listing.add_argument("--kind", choices=kinds)
     listing.add_argument("--limit", type=int, default=100)
-    search = memory_sub.add_parser("search", help="search saved project memories")
+    search = memory_sub.add_parser("search")
     search.add_argument("query")
     search.add_argument("--scope", default="project")
     search.add_argument("--kind", choices=kinds)
     search.add_argument("--limit", type=int, default=100)
-    forget = memory_sub.add_parser("forget", help="remove one project memory")
+    forget = memory_sub.add_parser("forget")
     forget.add_argument("kind", choices=kinds)
     forget.add_argument("key")
     forget.add_argument("--scope", default="project")
 
-    task = sub.add_parser("task", help="manage local implementation tasks")
+    task = sub.add_parser("task", help="manage task continuity and event history")
     task_sub = task.add_subparsers(dest="task_command", required=True)
-    add = task_sub.add_parser("add", help="add a task")
+    add = task_sub.add_parser("add")
     add.add_argument("title")
     add.add_argument("--depends-on", action="append", default=[])
     add.add_argument("--file", action="append", default=[])
-    task_sub.add_parser("list", help="list tasks")
-    events = task_sub.add_parser("events", help="show task event history")
+    events = task_sub.add_parser("events")
     events.add_argument("task_id", nargs="?")
-    task_sub.add_parser("recover", help="recover interrupted RUNNING tasks")
-    status = task_sub.add_parser("status", help="change task status")
+    task_sub.add_parser("list")
+    status = task_sub.add_parser("status")
     status.add_argument("task_id")
     status.add_argument("status", choices=[item.value for item in TaskStatus])
+    relation = task_sub.add_parser("relate")
+    relation.add_argument("task_id")
+    relation.add_argument("relation", choices=("add", "reprioritize", "replace", "cancel", "pause", "resume"))
+    relation.add_argument("--detail", default="")
+    relation.add_argument("--replacement-task-id")
+    task_sub.add_parser("recover")
 
-    safety = sub.add_parser("assess", help="classify a command's likely risk")
-    safety.add_argument("command", nargs=argparse.REMAINDER)
+    assess = sub.add_parser("assess", help="classify a command's likely risk")
+    assess.add_argument("command", nargs=argparse.REMAINDER)
     return parser
 
 
@@ -115,13 +155,12 @@ def _print_memories(entries) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+
     if args.command == "init":
-        directory = Path(".yntkts")
-        directory.mkdir(exist_ok=True)
-        config = directory / "config.toml"
-        if config.exists():
-            print(f"Kept existing {config}")
-        else:
+        config_dir = _root() / ".yntkts"
+        config_dir.mkdir(parents=True, exist_ok=True)
+        config = config_dir / "config.toml"
+        if not config.exists():
             config.write_text(
                 '[yntkts]\nmode = "balanced"\nmax_workers = 3\n'
                 'database = ".yntkts/tasks.sqlite3"\n'
@@ -129,141 +168,175 @@ def main(argv: list[str] | None = None) -> int:
                 encoding="utf-8",
             )
             print(f"Created {config}")
+        else:
+            print(f"Kept existing {config}")
+        settings_path = config_dir / "settings.toml"
+        if not settings_path.exists():
+            save_settings(AgentSettings(), settings_path)
+            print(f"Created {settings_path}")
+        result = ContextManager(_root()).setup(SetupChoice.QUICK)
+        print(f"Context files created: {', '.join(result.created) or 'none'}")
         _ledger()
         _memory()
         return 0
 
+    if args.command == "setup":
+        result = ContextManager(_root()).setup(SetupChoice(args.choice))
+        print(f"Setup: {result.choice.value}")
+        print(f"Created: {', '.join(result.created) or 'none'}")
+        print(f"Preserved: {', '.join(result.preserved) or 'none'}")
+        print(f"Deferred: {'yes' if result.deferred else 'no'}")
+        return 0
+
+    if args.command == "status":
+        agent = YNTKTSAgent.open(_root())
+        print(json.dumps(agent.status(), indent=2))
+        return 0
+
     if args.command == "doctor":
         try:
-            config = load_config()
-            ledger = TaskLedger(config.database)
-            memory = MemoryStore(config.memory_database)
+            agent = YNTKTSAgent.open(_root())
+            print(f"YNTKTS.exe {__version__}")
+            print(f"Execution profile: {agent.settings.execution_mode.value}")
+            print(f"Effort mapping: {agent.settings.effort_mode}")
+            print(f"Communication: {agent.settings.communication_mode.value}")
+            print(f"Moderation: {agent.settings.moderation_mode.value}")
+            print(f"Task ledger: {agent.ledger.path}")
+            print(f"Project memory: {agent.memory.path}")
+            print("Subagents: unavailable until a real host provider is registered")
+            return 0
         except (OSError, ValueError) as exc:
             print(f"Configuration error: {exc}", file=sys.stderr)
             return 1
-        print(f"YNTKTS.exe {__version__}")
-        print(f"Mode: {config.mode.value}")
-        print(f"Configured worker limit: {config.max_workers}")
-        print(f"Task ledger: {ledger.path}")
-        print(f"Project memory: {memory.path}")
-        print("AI subagents: unavailable until a host provider is registered")
+
+    if args.command == "settings":
+        path = _root() / ".yntkts" / "settings.toml"
+        current = load_settings(path)
+        if args.settings_command == "show":
+            print(json.dumps({
+                "execution_mode": current.execution_mode.value,
+                "effort_mode": current.effort_mode,
+                "communication_mode": current.communication_mode.value,
+                "ask_question_mode": current.ask_question_mode.value,
+                "moderation_mode": current.moderation_mode.value,
+                "persona": current.persona.__dict__,
+                "notifications": [item.value for item in current.notifications],
+            }, indent=2))
+            return 0
+        key = args.key
+        values = {key: args.value}
+        if key not in {
+            "execution_mode", "mode", "ask_questions", "name", "presentation",
+            "tone", "humor", "verbosity", "custom_instructions", "enabled",
+        }:
+            print(f"Unsupported setting key: {key}", file=sys.stderr)
+            return 2
+        if key == "execution_mode":
+            values[key] = ExecutionMode(args.value).value
+        updated = current.with_updates(args.section, values)
+        save_settings(updated, path)
+        print(f"Updated {args.section}.{key}")
         return 0
 
+    if args.command == "request":
+        result = analyze_request(args.prompt)
+        print(json.dumps({
+            "goal": result.goal,
+            "normalized": result.normalized,
+            "file_scope": result.file_scope,
+            "acceptance_criteria": result.acceptance_criteria,
+            "constraints": result.constraints,
+            "warnings": result.warnings,
+        }, indent=2))
+        return 0
+
+    if args.command == "handoff":
+        plan = HandoffBuilder(ModerationEngine(load_settings().moderation_mode)).build(
+            task=args.task,
+            acceptance_criteria=tuple(args.criterion),
+            relevant_context=tuple(args.context),
+            files=tuple(args.file),
+            constraints=tuple(args.constraint),
+            verification=tuple(args.verify),
+            mode=HandoffMode(args.mode),
+            providers=tuple(args.provider),
+        )
+        if args.as_json:
+            print(HandoffBuilder.export_json(plan))
+        else:
+            print(f"Mode: {plan.mode.value}")
+            print(f"Executable dispatch: {'yes' if plan.executable else 'no'}")
+            print(f"Reason: {plan.reason}")
+            for package in plan.packages:
+                print(package.to_markdown())
+        return 0 if plan.packages else 1
+
     if args.command == "inspect":
-        try:
-            profile = inspect_project(
-                args.path, max_files=args.max_files, max_depth=args.max_depth
-            )
-        except (OSError, ValueError) as exc:
-            print(f"Project inspection failed: {exc}", file=sys.stderr)
-            return 1
+        profile = inspect_project(args.path, max_files=args.max_files, max_depth=args.max_depth)
         if args.as_json:
             print(json.dumps(profile.to_dict(), indent=2))
         else:
             print(f"Project: {profile.root}")
-            print(f"Files scanned: {profile.files_scanned}"
-                  + (" (scan limit reached)" if profile.truncated else ""))
+            print(f"Files scanned: {profile.files_scanned}" + (" (truncated)" if profile.truncated else ""))
             print(f"Languages: {', '.join(profile.languages) or 'not detected'}")
             print(f"Ecosystems: {', '.join(profile.ecosystems) or 'not detected'}")
             print(f"Frameworks: {', '.join(profile.frameworks) or 'not detected'}")
             print(f"Package managers: {', '.join(profile.package_managers) or 'not detected'}")
-            print(f"Manifests: {', '.join(profile.manifests) or 'none found'}")
         return 0
 
     if args.command == "impact":
-        try:
-            report = analyze_impact(
-                args.root, args.files, max_files=args.max_files, max_depth=args.max_depth
-            )
-        except (OSError, ValueError) as exc:
-            print(f"Impact analysis failed: {exc}", file=sys.stderr)
-            return 1
+        from .impact import analyze_impact
+        report = analyze_impact(args.root, args.files, max_files=args.max_files, max_depth=args.max_depth)
         if args.as_json:
             print(json.dumps(report.to_dict(), indent=2))
         else:
             print(f"Changed: {', '.join(report.changed_files) or 'none'}")
             print(f"Impacted: {', '.join(report.impacted_files) or 'not detected'}")
             print(f"Recommended tests: {', '.join(report.recommended_tests) or 'not detected'}")
-            print(f"Related manifests: {', '.join(report.related_manifests) or 'none'}")
             print(f"Languages analyzed: {', '.join(report.languages_analyzed) or 'none'}")
             if report.unsupported_files:
                 print(f"Unsupported source files: {', '.join(report.unsupported_files)}")
-            if report.unresolved_files:
-                print(f"Unresolved paths: {', '.join(report.unresolved_files)}")
-            print(f"Files scanned: {report.files_scanned}"
-                  + (" (scan limit reached)" if report.truncated else ""))
+            if report.truncated:
+                print("WARNING: scan truncated; report is incomplete.")
         return 0
 
     if args.command == "architecture":
-        try:
-            graph = build_architecture_graph(
-                args.path, max_files=args.max_files, max_depth=args.max_depth
-            )
-        except (OSError, ValueError) as exc:
-            print(f"Architecture analysis failed: {exc}", file=sys.stderr)
-            return 1
+        graph = build_architecture_graph(args.path, max_files=args.max_files, max_depth=args.max_depth)
         if args.as_json:
             print(json.dumps(graph.to_dict(), indent=2))
         else:
             print(f"Project: {graph.root}")
             print(f"Files: {len(graph.nodes)} nodes, {len(graph.edges)} dependency edges")
-            print("Language clusters:")
-            for language, paths in graph.clusters.items():
-                print(f"  {language}: {len(paths)} files")
             print(f"Cycles: {len(graph.cycles)}")
-            for cycle in graph.cycles:
-                print("  " + " -> ".join(cycle))
             print("Architecture hubs: " + (", ".join(graph.hubs) or "none detected"))
-            print(f"Orphan files: {len(graph.orphans)}")
             if graph.truncated:
                 print("WARNING: scan truncated; graph is incomplete.")
         return 0
 
     if args.command == "route":
-        try:
-            decision = choose_effort(
-                args.goal,
-                args.file,
-                changed_lines=args.changed_lines,
-                requested_mode=args.mode,
-            )
-        except ValueError as exc:
-            print(f"Effort routing failed: {exc}", file=sys.stderr)
-            return 1
+        decision = choose_effort(args.goal, args.file, changed_lines=args.changed_lines, requested_mode=args.mode)
         if args.as_json:
             print(json.dumps(decision.to_dict(), indent=2))
         else:
             print(f"Recommended mode: {decision.mode.value}")
             print(f"Risk: {decision.risk.value}")
-            print(f"Complexity score: {decision.complexity_score}")
-            print("Reasons: " + "; ".join(decision.reasons))
-            print(
-                "Budget: "
-                f"{decision.budget.max_workers} workers, "
-                f"{decision.budget.max_tasks} tasks, "
-                f"{decision.budget.max_files} files, "
-                f"{decision.budget.max_attempts} attempts, "
-                f"{decision.budget.max_context_items} memory context items"
-            )
+            print(f"Reasons: {'; '.join(decision.reasons)}")
+            print(f"Budget: {decision.budget}")
         return 0
 
     if args.command == "memory":
         store = _memory()
         try:
             if args.memory_command == "add":
-                entry = store.remember(
-                    MemoryKind(args.kind), args.key, args.value,
-                    scope=args.scope, tags=tuple(args.tag), source=args.source,
-                )
+                entry = store.remember(MemoryKind(args.kind), args.key, args.value,
+                                       scope=args.scope, tags=tuple(args.tag), source=args.source)
                 print(f"Remembered {entry.id}: [{entry.kind.value}] {entry.key}")
             elif args.memory_command == "list":
                 kind = MemoryKind(args.kind) if args.kind else None
                 _print_memories(store.list(scope=args.scope, kind=kind, limit=args.limit))
             elif args.memory_command == "search":
                 kind = MemoryKind(args.kind) if args.kind else None
-                _print_memories(
-                    store.search(args.query, scope=args.scope, kind=kind, limit=args.limit)
-                )
+                _print_memories(store.search(args.query, scope=args.scope, kind=kind, limit=args.limit))
             else:
                 removed = store.forget(MemoryKind(args.kind), args.key, scope=args.scope)
                 print("Forgot memory." if removed else "No matching memory found.")
@@ -278,28 +351,25 @@ def main(argv: list[str] | None = None) -> int:
             task = ledger.add(args.title, tuple(args.depends_on), tuple(args.file))
             print(f"Added {task.id}: {task.title}")
         elif args.task_command == "list":
-            for task in ledger.list():
-                print(f"{task.id} [{task.status.value}] {task.title}")
-                if task.dependencies:
-                    print(f"  depends on: {', '.join(task.dependencies)}")
-                if task.files:
-                    print(f"  files: {', '.join(task.files)}")
+            agent = YNTKTSAgent.open(_root())
+            print(json.dumps(agent.continuity.snapshot(), indent=2))
         elif args.task_command == "events":
             for event in ledger.events(args.task_id):
-                print(
-                    f"{event['created_at']} {event['task_id']} "
-                    f"{event['event']}: {event['detail']}"
-                )
-        elif args.task_command == "recover":
-            recovered = ledger.recover_interrupted()
-            if recovered:
-                print(f"Recovered {len(recovered)} task(s): {', '.join(recovered)}")
-            else:
-                print("No interrupted RUNNING tasks found.")
-            print("Only use recovery after confirming the original runner has stopped.")
-        else:
+                print(f"{event['created_at']} {event['task_id']} {event['event']}: {event['detail']}")
+        elif args.task_command == "status":
             ledger.set_status(args.task_id, TaskStatus(args.status))
             print(f"Updated {args.task_id}: {args.status}")
+        elif args.task_command == "relate":
+            from .continuity import TaskContinuity, TaskRelation
+            TaskContinuity(ledger).relate(
+                args.task_id, TaskRelation(args.relation), detail=args.detail,
+                replacement_task_id=args.replacement_task_id,
+            )
+            print(f"Recorded {args.relation} for {args.task_id}")
+        elif args.task_command == "recover":
+            recovered = ledger.recover_interrupted()
+            print("Recovered: " + (", ".join(recovered) if recovered else "none"))
+            print("Only recover after confirming the original runner has stopped.")
         return 0
 
     if args.command == "assess":
@@ -313,6 +383,7 @@ def main(argv: list[str] | None = None) -> int:
         for reason in result.reasons:
             print(f"- {reason}")
         return 0
+
     return 2
 
 

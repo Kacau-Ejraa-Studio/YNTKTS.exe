@@ -26,6 +26,8 @@ class ExecutionReport:
     completed_before_run: tuple[str, ...] = ()
     failed_before_run: tuple[str, ...] = ()
     blocked_before_run: tuple[str, ...] = ()
+    paused_before_run: tuple[str, ...] = ()
+    cancelled_before_run: tuple[str, ...] = ()
 
     @property
     def succeeded(self) -> int:
@@ -39,11 +41,13 @@ class ExecutionReport:
 
     @property
     def blocked(self) -> int:
-        return len(self.blocked_before_run) + sum(result.blocked for result in self.results)
+        return len(self.blocked_before_run) + len(self.paused_before_run) + sum(
+            result.blocked for result in self.results
+        )
 
     @property
     def ok(self) -> bool:
-        return self.failed == 0 and self.blocked == 0
+        return self.failed == 0 and self.blocked == 0 and not self.cancelled_before_run
 
 
 class ExecutionEngine:
@@ -64,6 +68,8 @@ class ExecutionEngine:
         completed_before: set[str] = set()
         failed_before: set[str] = set()
         blocked_before: set[str] = set()
+        paused_before: set[str] = set()
+        cancelled_before: set[str] = set()
 
         if self.ledger is not None:
             stored = {task.id: task for task in self.ledger.list()}
@@ -80,18 +86,11 @@ class ExecutionEngine:
                     "interrupted RUNNING tasks must be recovered explicitly with "
                     f"TaskLedger.recover_interrupted(): {', '.join(running)}"
                 )
-            completed_before = {
-                task_id for task_id in requested
-                if stored[task_id].status == TaskStatus.DONE
-            }
-            failed_before = {
-                task_id for task_id in requested
-                if stored[task_id].status == TaskStatus.FAILED
-            }
-            blocked_before = {
-                task_id for task_id in requested
-                if stored[task_id].status == TaskStatus.BLOCKED
-            }
+            completed_before = {key for key in requested if stored[key].status == TaskStatus.DONE}
+            failed_before = {key for key in requested if stored[key].status == TaskStatus.FAILED}
+            blocked_before = {key for key in requested if stored[key].status == TaskStatus.BLOCKED}
+            paused_before = {key for key in requested if stored[key].status == TaskStatus.PAUSED}
+            cancelled_before = {key for key in requested if stored[key].status == TaskStatus.CANCELLED}
 
         def execute(task: Task) -> WorkerResult:
             attempts = 0
@@ -142,17 +141,16 @@ class ExecutionEngine:
                 if not retry:
                     return result
                 if self.ledger is not None:
-                    self.ledger.record_event(
-                        task.id, "retry_scheduled",
-                        f"retrying after attempt {attempts}",
-                    )
+                    self.ledger.record_event(task.id, "retry_scheduled", f"retrying after attempt {attempts}")
 
+        already_inactive = (
+            completed_before | failed_before | blocked_before | paused_before | cancelled_before
+        )
         results = self.scheduler.run(
             tasks, execute,
             completed=completed_before,
-            failed=failed_before | blocked_before,
+            failed=failed_before | blocked_before | paused_before | cancelled_before,
         )
-
         if self.ledger is not None:
             for result in results:
                 status = (
@@ -171,4 +169,6 @@ class ExecutionEngine:
             tuple(sorted(completed_before)),
             tuple(sorted(failed_before)),
             tuple(sorted(blocked_before)),
+            tuple(sorted(paused_before)),
+            tuple(sorted(cancelled_before)),
         )
