@@ -176,7 +176,7 @@ class MemoryStore:
         escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         sql = (
             "SELECT * FROM memories WHERE scope = ? "
-            "AND (key LIKE ? ESCAPE '\\\\' OR value LIKE ? ESCAPE '\\\\')"
+            "AND (key LIKE ? ESCAPE '\\' OR value LIKE ? ESCAPE '\\')"
         )
         params: list[object] = [scope, f"%{escaped}%", f"%{escaped}%"]
         if kind is not None:
