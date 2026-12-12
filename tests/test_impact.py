@@ -40,9 +40,9 @@ class ImpactTests(unittest.TestCase):
             package = root / "src" / "pkg"
             package.mkdir(parents=True)
             (package / "__init__.py").write_text("", encoding="utf-8")
-            (package / "util.py").write_text("VALUE = 1\\n", encoding="utf-8")
+            (package / "util.py").write_text("VALUE = 1\n", encoding="utf-8")
             (package / "service.py").write_text(
-                "from .util import VALUE\\n", encoding="utf-8"
+                "from .util import VALUE\n", encoding="utf-8"
             )
             report = analyze_impact(root, ["src/pkg/util.py"])
             self.assertIn("src/pkg/service.py", report.impacted_files)
