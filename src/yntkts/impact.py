@@ -179,13 +179,22 @@ class SourceIndex:
                 found.add(safe)
         return found
 
+    def resolve_from_root(self, specifier: str, extensions: tuple[str, ...]) -> set[str]:
+        base = Path(specifier)
+        candidates = ([base.as_posix()] if base.suffix else [
+            base.with_suffix(ext).as_posix() for ext in extensions
+        ] + [(base / ("mod" + ext)).as_posix() for ext in extensions])
+        return {
+            safe for candidate in candidates
+            if (safe := _safe_relative(self.root, candidate)) in self.file_set
+        }
+
     def resolve_package_directory(self, directory: str, extension: str) -> set[str]:
         prefix = directory.strip("/")
         return {
             item for item in self.files
             if Path(item).suffix.lower() == extension.lower()
-            and (Path(item).parent.as_posix() == prefix
-                 or Path(item).parent.as_posix().startswith(prefix + "/"))
+            and Path(item).parent.as_posix() == prefix
         }
 
 
@@ -280,7 +289,7 @@ def _rust_dependencies(relative: str, source: str, index: SourceIndex) -> set[st
         if not parts:
             continue
         candidate = (base / Path(*parts)).as_posix()
-        result.update(index.resolve_relative(relative, candidate, extensions))
+        result.update(index.resolve_from_root(candidate, extensions))
     return result
 
 
@@ -451,6 +460,17 @@ def analyze_impact(
         elif relative not in normalized:
             normalized.append(relative)
 
+    extra_analyzers = tuple(analyzers)
+    selected_analyzers: list[ImportAnalyzer] = [_BuiltinAnalyzer(), *extra_analyzers]
+    analyzer_by_extension: dict[str, ImportAnalyzer] = {}
+    for analyzer in selected_analyzers:
+        for extension in analyzer.extensions:
+            normalized_extension = extension.lower()
+            if not normalized_extension.startswith("."):
+                raise ValueError("analyzer extensions must start with a dot")
+            analyzer_by_extension[normalized_extension] = analyzer
+    scan_extensions = set(_SOURCE_EXTENSIONS) | set(analyzer_by_extension)
+
     all_files: set[str] = set()
     source_files: set[str] = set()
     manifests: set[str] = set()
@@ -484,21 +504,12 @@ def analyze_impact(
                 filename.startswith("requirements") and filename.endswith(".txt")
             ):
                 manifests.add(relative)
-            if item.suffix.lower() in _SOURCE_EXTENSIONS:
+            if item.suffix.lower() in scan_extensions:
                 source_files.add(relative)
         if truncated:
             break
 
     index = SourceIndex(project_root, source_files)
-    builtin = _BuiltinAnalyzer()
-    selected_analyzers: list[ImportAnalyzer] = [builtin, *tuple(analyzers)]
-    analyzer_by_extension: dict[str, ImportAnalyzer] = {}
-    for analyzer in selected_analyzers:
-        for extension in analyzer.extensions:
-            normalized_extension = extension.lower()
-            if not normalized_extension.startswith("."):
-                raise ValueError("analyzer extensions must start with a dot")
-            analyzer_by_extension[normalized_extension] = analyzer
 
     reverse_graph: dict[str, set[str]] = defaultdict(set)
     analyzed_languages: set[str] = set()
