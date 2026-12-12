@@ -17,7 +17,7 @@ YNTKTS.exe is a runtime-agnostic implementation agent toolkit. It combines a reu
 - **Project context:** first-run quick/guided/skip/later setup with CONTEXT, STATE, DECISIONS, and HISTORY files; selective reads and preservation of existing files.
 - **Personality:** editable presentation, tone, humor, verbosity, and custom instructions. Persona changes presentation only—not permissions or policy.
 - **Moderation:** input, repository-content, tool-action, handoff, and output checks for common prompt injection, secrets, policy overrides, destructive actions, privileged commands, and external side effects.
-- **Multi-model handoff:** manual, single, parallel, review, debate, and consensus package formats with criteria, context, scope, constraints, expected output, and verification. Real dispatch requires host provider adapters.
+- **Multi-model handoff:** manual, single, parallel, review, debate, and consensus workflows. Explicit `provider=model` targets can dispatch text-only requests through the provider router after cost confirmation; secret-bearing output is withheld and untrusted instructions are not forwarded. Dispatch returns suggestions and reviews, not repository edits.
 - **Project intelligence:** stack inspection, multi-language impact analysis, architecture graph, scoped SQLite project memory, and symbol index.
 - **Host integration:** Codex, Cursor, Windsurf/Cascade, Cline, Claude, Gemini, GitHub Copilot, and generic runtimes through instruction files and explicit capability adapters.
 - **CLI, tests, and CI:** local task management, memory, routing, architecture, impact, setup, moderation, handoff, and verification tools.
@@ -84,7 +84,7 @@ The SQLite task ledger preserves pending work, user-requested changes in priorit
 
 ## Multi-model handoff
 
-The handoff builder creates portable Markdown/JSON packages. It can describe single, parallel, review, debate, and consensus workflows. The core does not call providers without a real registered host adapter. If none is available, it produces a ready-to-send package and clearly reports that dispatch did not happen. See [Multi-model handoff](docs/MULTI_MODEL.md).
+The handoff builder creates portable Markdown/JSON packages and can optionally dispatch text-only workflows to explicit provider/model targets. Calls require `--confirm-cost`; single, parallel, review, debate, and consensus modes enforce target counts and stage responses with moderation. This returns model suggestions and reviews—it does not grant models repository write access or execute generated code. Without targets, it stays manual. See [Multi-model handoff](docs/MULTI_MODEL.md).
 
 ## Existing project intelligence
 
