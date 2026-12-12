@@ -59,6 +59,7 @@ class AgentOrchestratorTests(unittest.TestCase):
         request = provider.calls[0]
         self.assertEqual(request.role, AgentRole.IMPLEMENT)
         self.assertEqual(request.mode, Mode.SPEED)
+        self.assertEqual(request.budget.max_attempts, 1)
         self.assertEqual(request.allowed_files, ("src/service.py",))
         self.assertEqual(request.acceptance_criteria, ("returns 200", "handles errors"))
         self.assertIn("Checks: unit", report.results[0].summary)
