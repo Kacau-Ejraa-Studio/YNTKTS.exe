@@ -29,6 +29,7 @@ A JSON file passed to yntkts changeset preview|apply uses this structure:
 
 ~~~json
 {
+  "id": "stable-change-id",
   "summary": "Add a small configuration file",
   "changes": [
     {
@@ -89,6 +90,25 @@ result = ChangeSetApplier(root).apply_and_verify(
     approved=True,
 )
 print(result.verified, result.rolled_back, result.rollback_error)
+~~~
+
+An optional verification list may be included in the change-set JSON. Preview
+reports the checks but never runs them. Applying a spec with checks requires
+both --approve (file writes) and --approve-verification (command execution).
+Verification commands are argv arrays and run without a shell. Required failed
+or skipped checks trigger rollback. The spec cannot approve its own commands;
+the separate CLI flag is required.
+
+Example verification entry:
+
+~~~json
+{
+  "id": "unit",
+  "label": "Unit tests",
+  "args": ["python", "-m", "unittest", "discover", "-s", "tests"],
+  "level": "standard",
+  "required": true
+}
 ~~~
 
 Default limits are 50 files, 1 MB per file, and 5 MB total before/after data.
