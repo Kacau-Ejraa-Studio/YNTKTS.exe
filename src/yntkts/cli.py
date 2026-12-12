@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import __version__
 from .adaptive import choose_effort
+from .architecture import build_architecture_graph
 from .config import load_config
 from .impact import analyze_impact
 from .ledger import TaskLedger
@@ -45,6 +46,14 @@ def build_parser() -> argparse.ArgumentParser:
     impact.add_argument("--json", action="store_true", dest="as_json")
     impact.add_argument("--max-files", type=int, default=10000)
     impact.add_argument("--max-depth", type=int, default=12)
+
+    architecture = sub.add_parser(
+        "architecture", help="map repository dependencies, language clusters, and cycles"
+    )
+    architecture.add_argument("path", nargs="?", default=".")
+    architecture.add_argument("--json", action="store_true", dest="as_json")
+    architecture.add_argument("--max-files", type=int, default=10000)
+    architecture.add_argument("--max-depth", type=int, default=12)
 
     route = sub.add_parser("route", help="recommend an effort mode and execution budget")
     route.add_argument("goal")
@@ -183,6 +192,31 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Unresolved paths: {', '.join(report.unresolved_files)}")
             print(f"Files scanned: {report.files_scanned}"
                   + (" (scan limit reached)" if report.truncated else ""))
+        return 0
+
+    if args.command == "architecture":
+        try:
+            graph = build_architecture_graph(
+                args.path, max_files=args.max_files, max_depth=args.max_depth
+            )
+        except (OSError, ValueError) as exc:
+            print(f"Architecture analysis failed: {exc}", file=sys.stderr)
+            return 1
+        if args.as_json:
+            print(json.dumps(graph.to_dict(), indent=2))
+        else:
+            print(f"Project: {graph.root}")
+            print(f"Files: {len(graph.nodes)} nodes, {len(graph.edges)} dependency edges")
+            print("Language clusters:")
+            for language, paths in graph.clusters.items():
+                print(f"  {language}: {len(paths)} files")
+            print(f"Cycles: {len(graph.cycles)}")
+            for cycle in graph.cycles:
+                print("  " + " -> ".join(cycle))
+            print("Architecture hubs: " + (", ".join(graph.hubs) or "none detected"))
+            print(f"Orphan files: {len(graph.orphans)}")
+            if graph.truncated:
+                print("WARNING: scan truncated; graph is incomplete.")
         return 0
 
     if args.command == "route":
