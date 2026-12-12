@@ -98,6 +98,13 @@ FRAMEWORK_DEPENDENCIES = {
 MAX_MANIFEST_BYTES = 1_000_000
 
 
+def _is_within(root: Path, candidate: Path) -> bool:
+    try:
+        return candidate.resolve().is_relative_to(root)
+    except (OSError, RuntimeError):
+        return False
+
+
 @dataclass(frozen=True)
 class ProjectProfile:
     root: str
@@ -145,13 +152,16 @@ def _dependency_names(root: Path, manifest_paths: list[Path]) -> set[str]:
             project = data.get("project", {})
             if not isinstance(project, dict):
                 project = {}
-            for item in project.get("dependencies", []):
-                names.add(re.split(r"[<>=!~;\s\[]", str(item), maxsplit=1)[0].lower())
+            dependencies = project.get("dependencies", [])
+            if isinstance(dependencies, list):
+                for item in dependencies:
+                    names.add(re.split(r"[<>=!~;\\s\\[]", str(item), maxsplit=1)[0].lower())
             optional = project.get("optional-dependencies", {})
             if isinstance(optional, dict):
                 for entries in optional.values():
-                    for item in entries:
-                        names.add(re.split(r"[<>=!~;\s\[]", str(item), maxsplit=1)[0].lower())
+                    if isinstance(entries, list):
+                        for item in entries:
+                            names.add(re.split(r"[<>=!~;\\s\\[]", str(item), maxsplit=1)[0].lower())
             tool = data.get("tool", {})
             if not isinstance(tool, dict):
                 tool = {}
@@ -203,8 +213,7 @@ def inspect_project(
 
         directories[:] = [
             name for name in directories
-            if name not in ignored_dirs
-            and (current_path / name).resolve().is_relative_to(project_root)
+            if name not in ignored_dirs and _is_within(project_root, current_path / name)
         ]
         if depth >= max_depth:
             directories[:] = []
@@ -214,10 +223,7 @@ def inspect_project(
                 truncated = True
                 break
             path = current_path / filename
-            try:
-                if not path.resolve().is_relative_to(project_root):
-                    continue
-            except OSError:
+            if not _is_within(project_root, path):
                 continue
 
             files_scanned += 1
@@ -241,6 +247,8 @@ def inspect_project(
         for name in marker_names
         if name in MANIFEST_ECOSYSTEMS
     }
+    if any(name.startswith("requirements") and name.endswith(".txt") for name in marker_names):
+        ecosystems.add("Python")
     if any(name.endswith((".csproj", ".fsproj", ".sln")) for name in marker_names):
         ecosystems.add(".NET")
 
