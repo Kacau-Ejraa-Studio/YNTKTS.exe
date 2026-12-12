@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0
+
+- Added static Python change-impact analysis for transitive import dependents, affected tests, changed manifests, and unresolved paths.
+- Added scoped SQLite project memory with upsert, list, search, and targeted deletion.
+- Added secret-pattern rejection for project memory writes and documented its local plain-text boundary.
+- Added provider-neutral subagent orchestration contracts with explicit capability registration and reported file-scope validation.
+- Added CLI commands for impact analysis and project memory management.
+- Added tests for impact analysis, memory persistence, and host-provider orchestration.
+- Documented the host subagent provider contract and its security boundary.
+
 ## 0.3.0
 
 - Added bounded repository inspection for languages, ecosystems, frameworks, manifests, and package managers.

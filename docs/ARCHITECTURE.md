@@ -21,9 +21,32 @@
 - Reads only supported dependency manifests to identify common framework dependencies; it never executes project code.
 - Reports when the configured scan limit is reached so an incomplete inventory is not presented as complete.
 
+## Change impact
+
+- Uses AST-based import inspection for Python source files and never executes repository code.
+- Traverses reverse import edges from changed files to find direct and transitive dependents.
+- Recommends impacted tests and conventional filename matches.
+- Reports unresolved paths, scan limits, and changed manifests.
+- Does not yet build equivalent dependency graphs for JavaScript, Go, Rust, or other languages; dynamic imports and runtime behavior remain outside its model.
+
+## Project memory
+
+- Stores scoped entries by kind/key/scope in a local SQLite database.
+- Supports upsert, listing, literal search, and targeted deletion.
+- Rejects common credential-like values; storage is plain text and must not contain secrets.
+- Memory is advisory context. Re-check current source before treating a remembered decision as current truth.
+
+## Agent orchestration
+
+- The provider protocol accepts structured requests with role, goal, operating mode, acceptance criteria, context, and allowed file paths.
+- The orchestrator requires a registered `SUBAGENTS` capability and delegates independent tasks through the existing dependency/conflict scheduler.
+- Provider responses are checked for matching task IDs and reported changed paths within the task's declared file scope.
+- Review and research roles are read-only at the response-contract level.
+- No vendor API provider ships in the core package. Hosts must implement and register their own provider, including permissions, cancellation, deadlines, and actual tool-level write restrictions.
+
 ## Host integration
 
-`AGENTS.md` and `skills/yntkts/SKILL.md` are canonical. Small host entry points are provided for Codex, Cursor, Windsurf/Cascade, Cline, Claude Code, Gemini CLI, and GitHub Copilot. See [INTEGRATIONS.md](INTEGRATIONS.md) for the supported file locations and upstream documentation.
+`AGENTS.md` and `skills/yntkts/SKILL.md` are canonical. Small host entry points are provided for Codex, Cursor, Windsurf/Cascade, Cline, Claude Code, Gemini CLI, and GitHub Copilot. See [INTEGRATIONS.md](INTEGRATIONS.md) for supported file locations and [AGENT_PROVIDERS.md](AGENT_PROVIDERS.md) for the provider contract.
 
 ## Execution lifecycle
 

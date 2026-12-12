@@ -9,7 +9,9 @@ from pathlib import Path
 
 from . import __version__
 from .config import load_config
+from .impact import analyze_impact
 from .ledger import TaskLedger
+from .memory import MemoryKind, MemoryStore
 from .models import TaskStatus
 from .project import inspect_project
 from .safety import assess_command
@@ -19,17 +21,54 @@ def _ledger() -> TaskLedger:
     return TaskLedger(load_config().database)
 
 
+def _memory() -> MemoryStore:
+    return MemoryStore(load_config().memory_database)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="yntkts", description="YNTKTS.exe project toolkit")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("init", help="create starter project configuration")
     sub.add_parser("doctor", help="check local configuration and capabilities")
+
     inspect = sub.add_parser("inspect", help="summarize a repository's structure and stack")
     inspect.add_argument("path", nargs="?", default=".")
     inspect.add_argument("--json", action="store_true", dest="as_json")
     inspect.add_argument("--max-files", type=int, default=5000)
     inspect.add_argument("--max-depth", type=int, default=8)
+
+    impact = sub.add_parser("impact", help="find files and tests affected by changed paths")
+    impact.add_argument("files", nargs="+", help="changed repository-relative file paths")
+    impact.add_argument("--root", default=".")
+    impact.add_argument("--json", action="store_true", dest="as_json")
+    impact.add_argument("--max-files", type=int, default=10000)
+    impact.add_argument("--max-depth", type=int, default=12)
+
+    memory = sub.add_parser("memory", help="store and search persistent project memory")
+    memory_sub = memory.add_subparsers(dest="memory_command", required=True)
+    kinds = [kind.value for kind in MemoryKind]
+    remember = memory_sub.add_parser("add", help="remember a convention, decision, or fact")
+    remember.add_argument("kind", choices=kinds)
+    remember.add_argument("key")
+    remember.add_argument("value")
+    remember.add_argument("--scope", default="project")
+    remember.add_argument("--tag", action="append", default=[])
+    remember.add_argument("--source", default="")
+    listing = memory_sub.add_parser("list", help="list saved project memories")
+    listing.add_argument("--scope", default="project")
+    listing.add_argument("--kind", choices=kinds)
+    listing.add_argument("--limit", type=int, default=100)
+    search = memory_sub.add_parser("search", help="search saved project memories")
+    search.add_argument("query")
+    search.add_argument("--scope", default="project")
+    search.add_argument("--kind", choices=kinds)
+    search.add_argument("--limit", type=int, default=100)
+    forget = memory_sub.add_parser("forget", help="remove one project memory")
+    forget.add_argument("kind", choices=kinds)
+    forget.add_argument("key")
+    forget.add_argument("--scope", default="project")
+
     task = sub.add_parser("task", help="manage local implementation tasks")
     task_sub = task.add_subparsers(dest="task_command", required=True)
     add = task_sub.add_parser("add", help="add a task")
@@ -43,9 +82,18 @@ def build_parser() -> argparse.ArgumentParser:
     status = task_sub.add_parser("status", help="change task status")
     status.add_argument("task_id")
     status.add_argument("status", choices=[item.value for item in TaskStatus])
+
     safety = sub.add_parser("assess", help="classify a command's likely risk")
     safety.add_argument("command", nargs=argparse.REMAINDER)
     return parser
+
+
+def _print_memories(entries) -> None:
+    for entry in entries:
+        tags = f" [{', '.join(entry.tags)}]" if entry.tags else ""
+        print(f"{entry.id} [{entry.kind.value}] {entry.key}: {entry.value}{tags}")
+        if entry.source:
+            print(f"  source: {entry.source}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -57,14 +105,22 @@ def main(argv: list[str] | None = None) -> int:
         if config.exists():
             print(f"Kept existing {config}")
         else:
-            config.write_text('[yntkts]\nmode = "balanced"\nmax_workers = 3\ndatabase = ".yntkts/tasks.sqlite3"\n', encoding="utf-8")
+            config.write_text(
+                '[yntkts]\nmode = "balanced"\nmax_workers = 3\n'
+                'database = ".yntkts/tasks.sqlite3"\n'
+                'memory_database = ".yntkts/memory.sqlite3"\n',
+                encoding="utf-8",
+            )
             print(f"Created {config}")
         _ledger()
+        _memory()
         return 0
+
     if args.command == "doctor":
         try:
             config = load_config()
             ledger = TaskLedger(config.database)
+            memory = MemoryStore(config.memory_database)
         except (OSError, ValueError) as exc:
             print(f"Configuration error: {exc}", file=sys.stderr)
             return 1
@@ -72,8 +128,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Mode: {config.mode.value}")
         print(f"Configured worker limit: {config.max_workers}")
         print(f"Task ledger: {ledger.path}")
-        print("AI subagents: not detected by the local CLI")
+        print(f"Project memory: {memory.path}")
+        print("AI subagents: unavailable until a host provider is registered")
         return 0
+
     if args.command == "inspect":
         try:
             profile = inspect_project(
@@ -94,6 +152,53 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Package managers: {', '.join(profile.package_managers) or 'not detected'}")
             print(f"Manifests: {', '.join(profile.manifests) or 'none found'}")
         return 0
+
+    if args.command == "impact":
+        try:
+            report = analyze_impact(
+                args.root, args.files, max_files=args.max_files, max_depth=args.max_depth
+            )
+        except (OSError, ValueError) as exc:
+            print(f"Impact analysis failed: {exc}", file=sys.stderr)
+            return 1
+        if args.as_json:
+            print(json.dumps(report.to_dict(), indent=2))
+        else:
+            print(f"Changed: {', '.join(report.changed_files) or 'none'}")
+            print(f"Impacted: {', '.join(report.impacted_files) or 'not detected'}")
+            print(f"Recommended tests: {', '.join(report.recommended_tests) or 'not detected'}")
+            print(f"Related manifests: {', '.join(report.related_manifests) or 'none'}")
+            if report.unresolved_files:
+                print(f"Unresolved paths: {', '.join(report.unresolved_files)}")
+            print(f"Files scanned: {report.files_scanned}"
+                  + (" (scan limit reached)" if report.truncated else ""))
+        return 0
+
+    if args.command == "memory":
+        store = _memory()
+        try:
+            if args.memory_command == "add":
+                entry = store.remember(
+                    MemoryKind(args.kind), args.key, args.value,
+                    scope=args.scope, tags=tuple(args.tag), source=args.source,
+                )
+                print(f"Remembered {entry.id}: [{entry.kind.value}] {entry.key}")
+            elif args.memory_command == "list":
+                kind = MemoryKind(args.kind) if args.kind else None
+                _print_memories(store.list(scope=args.scope, kind=kind, limit=args.limit))
+            elif args.memory_command == "search":
+                kind = MemoryKind(args.kind) if args.kind else None
+                _print_memories(
+                    store.search(args.query, scope=args.scope, kind=kind, limit=args.limit)
+                )
+            else:
+                removed = store.forget(MemoryKind(args.kind), args.key, scope=args.scope)
+                print("Forgot memory." if removed else "No matching memory found.")
+        except (OSError, ValueError, KeyError) as exc:
+            print(f"Memory operation failed: {exc}", file=sys.stderr)
+            return 1
+        return 0
+
     if args.command == "task":
         ledger = _ledger()
         if args.task_command == "add":
@@ -123,6 +228,7 @@ def main(argv: list[str] | None = None) -> int:
             ledger.set_status(args.task_id, TaskStatus(args.status))
             print(f"Updated {args.task_id}: {args.status}")
         return 0
+
     if args.command == "assess":
         command = " ".join(args.command)
         if not command:

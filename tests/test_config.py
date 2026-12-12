@@ -12,6 +12,14 @@ class ConfigTests(unittest.TestCase):
             config = load_config(Path(directory) / "missing.toml")
             self.assertEqual(config.mode, Mode.BALANCED)
             self.assertEqual(config.max_workers, 3)
+            self.assertEqual(config.memory_database, ".yntkts/memory.sqlite3")
+
+    def test_empty_memory_database_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.toml"
+            path.write_text('[yntkts]\nmemory_database = "  "\n', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_config(path)
 
     def test_invalid_worker_limit(self):
         with tempfile.TemporaryDirectory() as directory:

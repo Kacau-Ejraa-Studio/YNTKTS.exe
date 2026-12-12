@@ -2,3 +2,4 @@
 mode = "balanced" # speed | balanced | thorough
 max_workers = 3
 database = ".yntkts/tasks.sqlite3"
+memory_database = ".yntkts/memory.sqlite3"
