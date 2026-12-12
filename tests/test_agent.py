@@ -1,4 +1,6 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 from yntkts.agent import (
     AgentOrchestrator,
@@ -7,6 +9,7 @@ from yntkts.agent import (
     AgentRole,
 )
 from yntkts.capabilities import Capability, CapabilityRegistry, CapabilityUnavailable
+from yntkts.memory import MemoryKind, MemoryStore
 from yntkts.models import Mode, Task
 
 
@@ -59,6 +62,43 @@ class AgentOrchestratorTests(unittest.TestCase):
         self.assertEqual(request.allowed_files, ("src/service.py",))
         self.assertEqual(request.acceptance_criteria, ("returns 200", "handles errors"))
         self.assertIn("Checks: unit", report.results[0].summary)
+
+    def test_effort_is_selected_automatically_for_high_risk_tasks(self):
+        registry = CapabilityRegistry()
+        provider = FakeProvider()
+        registry.register(Capability.SUBAGENTS, provider)
+        task = Task("auth", "Update authentication", files=("src/auth/login.py",))
+
+        report = AgentOrchestrator(registry).run(
+            [task], goal="Update authentication flow"
+        )
+
+        self.assertEqual(report.effort.mode, Mode.THOROUGH)
+        self.assertEqual(provider.calls[0].mode, Mode.THOROUGH)
+
+    def test_relevant_project_memory_is_added_to_agent_context(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = MemoryStore(Path(directory) / "memory.sqlite3")
+            store.remember(
+                MemoryKind.CONVENTION, "api-style",
+                "Keep REST response schemas stable.", tags=("api", "compatibility"),
+            )
+            store.remember(
+                MemoryKind.NOTE, "unrelated-css",
+                "Use grid layout for the landing page.", tags=("css",),
+            )
+            registry = CapabilityRegistry()
+            provider = FakeProvider()
+            registry.register(Capability.SUBAGENTS, provider)
+            task = Task("api", "Implement API handler", files=("src/api.py",))
+
+            report = AgentOrchestrator(registry, memory=store).run(
+                [task], goal="Implement API handler"
+            )
+
+            self.assertTrue(report.ok)
+            self.assertTrue(any("REST response schemas" in item for item in provider.calls[0].context))
+            self.assertFalse(any("grid layout" in item for item in provider.calls[0].context))
 
     def test_provider_cannot_report_changes_outside_task_scope(self):
         registry = CapabilityRegistry()
