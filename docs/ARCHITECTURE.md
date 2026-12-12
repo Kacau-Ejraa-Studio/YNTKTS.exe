@@ -11,7 +11,8 @@
 7. **Adapter layer:** `adapters.py` offers workspace-scoped text access and no-shell subprocess execution.
 8. **Capability layer:** `capabilities.py` tracks adapters explicitly supplied by the host.
 9. **Project intelligence:** `project.py` scans repository structure and manifest metadata without running project code.
-10. **CLI layer:** initialization, diagnostics, project inspection, task tracking, event inspection, recovery, and command assessment.
+10. **Architecture intelligence:** `architecture.py` builds bounded source dependency graphs, language clusters, cycle components, hubs/orphans, and a lightweight symbol index without executing project code.
+11. **CLI layer:** initialization, diagnostics, project inspection, architecture mapping, task tracking, event inspection, recovery, and command assessment.
 
 ## Project inspection
 
