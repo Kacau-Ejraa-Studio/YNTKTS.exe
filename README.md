@@ -16,9 +16,9 @@ YNTKTS.exe is a runtime-agnostic implementation skill plus a small local task-co
 - Explicit capability registry for host-provided adapters.
 - Workspace-scoped text file adapter and no-shell local command adapter.
 - Lightweight project intelligence: stack, language, framework, manifest, and package-manager detection.
-- Static Python change-impact analysis with affected-file and test recommendations.
+- Static multi-language change-impact analysis with affected-file and test recommendations; custom analyzer adapters are supported.
 - Scoped SQLite project memory for conventions, decisions, architecture notes, and task learnings.
-- Provider-neutral subagent orchestration interface with task file-scope validation.
+- Provider-neutral subagent orchestration with task file-scope validation, adaptive effort routing, bounded execution budgets, and relevant project-memory context.
 - SQLite task ledger, CLI, tests, and GitHub Actions CI.
 
 ## Quick start
@@ -30,6 +30,7 @@ yntkts init
 yntkts doctor
 yntkts inspect .
 yntkts impact src/package/core.py --root .
+yntkts route "Update authentication flow" --file src/auth/login.py
 yntkts memory add convention python-style 'Use the repository formatter'
 yntkts memory search formatter
 yntkts task add "Implement the login flow"
@@ -89,7 +90,9 @@ A worker must mark a failed result `retryable=True` before it can be retried. Do
 
 The agent orchestration API requires an actual host provider registered as `Capability.SUBAGENTS`; it never creates fake subagents. Every request carries task scope and allowed files, and reported changes outside that exact file list are rejected. The host provider remains responsible for controlling its own tool permissions and execution environment. See [Subagent provider contract](docs/AGENT_PROVIDERS.md) for an adapter example.
 
-The impact analyzer currently builds a static Python import graph, recommends matching tests, and reports related manifests. It does not evaluate runtime or dynamic imports, and other language dependency graphs are not yet implemented.
+The impact analyzer has built-in static adapters for Python, JavaScript/TypeScript, Go, Rust, Java/Kotlin, C#, C/C++, Ruby, PHP, Dart, Elixir, Lua, and Swift. It also accepts host-defined analyzer adapters for additional file extensions. These are source-level heuristics, not compiler-grade dependency graphs: dynamic behavior, reflection, generated code, macros, framework magic, alias configuration, and external package internals may be missed. The report explicitly lists unsupported source files and scan truncation. See [Language analyzer coverage](docs/LANGUAGE_ANALYZERS.md).
+
+Agent orchestration chooses Speed, Balanced, or Thorough effort automatically when no mode is supplied. High-impact tasks retain a Thorough safety floor. The deterministic router also provides mode-specific worker, task, file, retry, and memory-context budgets. Relevant project memories are selected by keyword overlap and added as advisory context; current source remains authoritative. `yntkts route` previews the decision.
 
 Project memory is a local SQLite store scoped by project label. It stores plain text, rejects common secret patterns, and is not encrypted; do not put credentials or sensitive personal data in it.
 
