@@ -239,7 +239,7 @@ def _python_dependencies(relative: str, source: str, index: SourceIndex) -> set[
 def _javascript_dependencies(relative: str, source: str, index: SourceIndex) -> set[str]:
     specs = re.findall(
         r"""(?x)
-        (?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)
+        (?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)
         ["']([^"']+)["']
         """, source
     )
@@ -288,8 +288,9 @@ def _rust_dependencies(relative: str, source: str, index: SourceIndex) -> set[st
             parts = parts[1:]
         if not parts:
             continue
-        candidate = (base / Path(*parts)).as_posix()
-        result.update(index.resolve_from_root(candidate, extensions))
+        for length in range(len(parts), 0, -1):
+            candidate = (base / Path(*parts[:length])).as_posix()
+            result.update(index.resolve_from_root(candidate, extensions))
     return result
 
 
@@ -422,8 +423,9 @@ def _is_test_file(relative: str) -> bool:
     return (
         any(part.lower() in {"test", "tests", "__tests__"} for part in path.parts)
         or name.startswith(("test_", "spec_"))
-        or name.endswith(("_test.py", "_spec.rb", ".test.js", ".test.ts",
-                          ".spec.js", ".spec.ts", "_test.go", "_test.rs",
+        or name.endswith(("_test.py", "_spec.rb", ".test.js", ".test.jsx",
+                          ".test.ts", ".test.tsx", ".spec.js", ".spec.jsx",
+                          ".spec.ts", ".spec.tsx", "_test.go", "_test.rs",
                           "test.java", "tests.java"))
     )
 
