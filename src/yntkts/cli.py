@@ -217,8 +217,9 @@ def main(argv: list[str] | None = None) -> int:
             print("No request sent: add --confirm-cost to acknowledge possible provider charges.", file=sys.stderr)
             return 2
         from .providers import ProviderRouter, ProviderTarget
+        from .moderation import ModerationStage
         input_check = ModerationEngine().inspect_text(
-            args.prompt, stage=__import__(".moderation", fromlist=["ModerationStage"]).ModerationStage.USER_INPUT
+            args.prompt, stage=ModerationStage.USER_INPUT
         )
         if input_check.verdict.value != "allow":
             print("Request blocked by input moderation; remove secrets or resolve flagged instructions before dispatch.", file=sys.stderr)
