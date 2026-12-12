@@ -8,7 +8,7 @@ from pathlib import PurePosixPath
 import re
 from typing import Protocol, runtime_checkable
 
-from .adaptive import EffortDecision, choose_effort
+from .adaptive import EffortDecision, ExecutionBudget, choose_effort
 from .capabilities import Capability, CapabilityRegistry, CapabilityUnavailable
 from .memory import MemoryStore
 from .models import Mode, Task, WorkerResult
@@ -32,6 +32,7 @@ class AgentRequest:
     allowed_files: tuple[str, ...]
     acceptance_criteria: tuple[str, ...] = ()
     context: tuple[str, ...] = ()
+    budget: ExecutionBudget | None = None
 
 
 @dataclass(frozen=True)
@@ -188,6 +189,7 @@ class AgentOrchestrator:
                 allowed_files=task.files,
                 acceptance_criteria=acceptance,
                 context=tuple(context),
+                budget=effort.budget,
             )
 
             try:
