@@ -1,0 +1,86 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from yntkts.impact import analyze_impact
+
+
+class MultiLanguageImpactTests(unittest.TestCase):
+    def analyze(self, files, changed, extra=None):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, source in files.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(source, encoding="utf-8")
+            return analyze_impact(root, [changed], analyzers=extra or ())
+
+    def test_javascript_relative_imports_and_transitive_dependents(self):
+        report = self.analyze({
+            "src/core.ts": "export const answer = 42\\n",
+            "src/service.ts": "import { answer } from './core';\\n",
+            "src/main.ts": "import { run } from './service';\\n",
+            "src/main.test.ts": "import './core';\\n",
+        }, "src/core.ts")
+        self.assertIn("src/service.ts", report.impacted_files)
+        self.assertIn("src/main.ts", report.impacted_files)
+        self.assertIn("src/main.test.ts", report.recommended_tests)
+        self.assertIn("TypeScript", report.languages_analyzed)
+
+    def test_go_module_imports_map_to_package_files(self):
+        report = self.analyze({
+            "go.mod": "module example.com/demo\\ngo 1.22\\n",
+            "internal/core/core.go": "package core\\n",
+            "internal/api/api.go": 'package api\\nimport "example.com/demo/internal/core"\\n',
+        }, "internal/core/core.go")
+        self.assertIn("internal/api/api.go", report.impacted_files)
+        self.assertIn("Go", report.languages_analyzed)
+
+    def test_rust_module_declaration(self):
+        report = self.analyze({
+            "src/lib.rs": "mod engine;\\n",
+            "src/engine.rs": "pub fn run() {}\\n",
+        }, "src/engine.rs")
+        self.assertIn("src/lib.rs", report.impacted_files)
+        self.assertIn("Rust", report.languages_analyzed)
+
+    def test_jvm_imports_use_package_and_class_files(self):
+        report = self.analyze({
+            "src/main/java/demo/Core.java": "package demo;\\npublic class Core {}",
+            "src/main/java/demo/Service.java": "package demo;\\nimport demo.Core;\\nclass Service {}",
+        }, "src/main/java/demo/Core.java")
+        self.assertIn("src/main/java/demo/Service.java", report.impacted_files)
+        self.assertIn("Java", report.languages_analyzed)
+
+    def test_c_and_cpp_quoted_includes(self):
+        report = self.analyze({
+            "include/core.h": "#pragma once\\n",
+            "src/main.c": '#include "../include/core.h"\\nint main(void) { return 0; }',
+        }, "include/core.h")
+        self.assertIn("src/main.c", report.impacted_files)
+
+    def test_unsupported_language_is_reported_not_guessed(self):
+        report = self.analyze({"src/Main.scala": "object Main {}"}, "src/Main.scala")
+        self.assertEqual(report.unsupported_files, ("src/Main.scala",))
+        self.assertEqual(report.languages_analyzed, ())
+
+    def test_custom_analyzer_extension_point(self):
+        class IniAnalyzer:
+            name = "ini-test"
+            extensions = frozenset({".ini"})
+
+            def dependencies(self, path, source, index):
+                if "imports=shared.ini" in source and "shared.ini" in index.file_set:
+                    return {"shared.ini"}
+                return set()
+
+        report = self.analyze({
+            "shared.ini": "[core]\\n",
+            "app.ini": "imports=shared.ini\\n",
+        }, "shared.ini", extra=(IniAnalyzer(),))
+        self.assertIn("app.ini", report.impacted_files)
+        self.assertEqual(report.unsupported_files, ())
+
+
+if __name__ == "__main__":
+    unittest.main()
