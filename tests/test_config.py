@@ -17,7 +17,7 @@ class ConfigTests(unittest.TestCase):
     def test_empty_memory_database_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.toml"
-            path.write_text('[yntkts]\\nmemory_database = "  "\\n', encoding="utf-8")
+            path.write_text('[yntkts]\nmemory_database = "  "\n', encoding="utf-8")
             with self.assertRaises(ValueError):
                 load_config(path)
 
