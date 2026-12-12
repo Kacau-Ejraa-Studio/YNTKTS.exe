@@ -52,6 +52,8 @@ class FileChange:
             raise TypeError("file content must be text or None")
         if self.expected_sha256 is not None and not isinstance(self.expected_sha256, str):
             raise TypeError("expected_sha256 must be text or None")
+        if self.content is None and self.expected_sha256 is None:
+            raise ValueError("deletion requires expected_sha256")
 
 
 @dataclass(frozen=True)
