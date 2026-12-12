@@ -115,3 +115,8 @@ The Python package also includes:
 YNTKTS does not ship model inference, vendor API credentials, guaranteed notification delivery, a secure OS sandbox, or autonomous external actions. Pattern-based moderation is not a complete prompt-injection or secret scanner. Host capabilities and OS permissions remain authoritative. Memory is local SQLite plaintext and is not encrypted.
 
 See [Architecture](docs/ARCHITECTURE.md), [Safety](docs/SAFETY.md), [Integrations](docs/INTEGRATIONS.md), [Subagent providers](docs/AGENT_PROVIDERS.md), and [Contributing](CONTRIBUTING.md).
+
+
+## AI providers
+
+YNTKTS includes a provider catalogue and routing layer for hosted, regional, local, and self-hosted AI endpoints. Run `yntkts providers` to browse the catalogue and `yntkts providers --search local` to filter it. See [Provider Compatibility](docs/PROVIDERS.md) for adapter coverage and limitations.

@@ -10,3 +10,9 @@
 - Added portable manual/parallel/review/debate/consensus handoff package generation with honest provider availability reporting.
 - Added unified runtime facade, CLI settings/setup/status/request/handoff commands, docs, and platform tests.
 - Clarified trust boundaries, plaintext memory limits, host capabilities, and the distinction between execution, safety, communication, and persona.
+
+### Provider ecosystem expansion
+- Added provider discovery catalogue for hosted, regional, niche, and local/self-hosted AI services.
+- Added native Anthropic and Gemini text adapters and a common OpenAI-compatible adapter.
+- Added bounded parallel multi-provider dispatch with partial-failure reporting.
+- Added `yntkts providers` and explicit-cost-confirmed `yntkts complete` commands.

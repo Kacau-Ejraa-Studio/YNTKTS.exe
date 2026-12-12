@@ -44,6 +44,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("init", help="create starter configuration and context files")
     sub.add_parser("doctor", help="check local configuration and capabilities")
+
+    providers = sub.add_parser("providers", help="list and search supported AI providers")
+    providers.add_argument("--search", default="")
+    providers.add_argument("--json", action="store_true", dest="as_json")
+
+    complete = sub.add_parser("complete", help="send a prompt to one or more AI providers")
+    complete.add_argument("--target", action="append", required=True, help="provider=model; repeat for parallel multi-provider calls")
+    complete.add_argument("--prompt", required=True)
+    complete.add_argument("--base-url", help="custom OpenAI-compatible endpoint (single target only)")
+    complete.add_argument("--max-tokens", type=int, default=2048)
+    complete.add_argument("--sequential", action="store_true")
+    complete.add_argument("--confirm-cost", action="store_true", help="acknowledge possible provider charges")
     sub.add_parser("status", help="show agent configuration and unfinished work")
 
     setup = sub.add_parser("setup", help="initialize or defer project context setup")
@@ -179,6 +191,54 @@ def main(argv: list[str] | None = None) -> int:
         _ledger()
         _memory()
         return 0
+
+    if args.command == "providers":
+        from .providers import search_providers
+        found = search_providers(args.search)
+        if args.as_json:
+            print(json.dumps([{
+                "id": item.id, "label": item.label, "api_style": item.style.value,
+                "base_url": item.base_url, "api_key_env": item.api_key_env,
+                "models_hint": item.models_hint, "local": item.local, "notes": item.notes,
+            } for item in found], indent=2))
+        else:
+            for item in found:
+                auth = item.api_key_env or ("no key by default" if item.local else "host config")
+                print(f"{item.id:16} {item.label} [{item.style.value}] env={auth}")
+                if item.notes:
+                    print(f"  {item.notes}")
+            print(f"\\n{len(found)} provider(s)")
+        return 0
+
+    if args.command == "complete":
+        if not args.confirm_cost:
+            print("No request sent: add --confirm-cost to acknowledge possible provider charges.", file=sys.stderr)
+            return 2
+        from .providers import ProviderRouter, ProviderTarget
+        targets = []
+        for raw in args.target:
+            if "=" not in raw:
+                print(f"Invalid --target {raw!r}; expected provider=model.", file=sys.stderr)
+                return 2
+            provider, model = raw.split("=", 1)
+            if not provider.strip() or not model.strip():
+                print(f"Invalid --target {raw!r}; expected provider=model.", file=sys.stderr)
+                return 2
+            targets.append(ProviderTarget(provider.strip(), model.strip(), args.base_url))
+        if args.base_url and len(targets) != 1:
+            print("--base-url can only be used with one target.", file=sys.stderr)
+            return 2
+        report = ProviderRouter().dispatch(
+            tuple(targets), args.prompt, max_tokens=args.max_tokens,
+            parallel=not args.sequential,
+        )
+        for result in report.results:
+            print(f"\\n## {result.provider} / {result.model}\\n{result.content}")
+            if result.usage:
+                print("Usage: " + json.dumps(result.usage, sort_keys=True))
+        for provider, error in report.failures:
+            print(f"\\n## {provider} failed\\n{error}", file=sys.stderr)
+        return 0 if report.results and not report.failures else (1 if report.failures else 2)
 
     if args.command == "setup":
         result = ContextManager(_root()).setup(SetupChoice(args.choice))
