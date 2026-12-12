@@ -57,6 +57,23 @@ class ProjectInspectionTests(unittest.TestCase):
             self.assertEqual(profile.files_scanned, 1)
             self.assertTrue(profile.truncated)
 
+    def test_requirements_dev_counts_as_python_ecosystem(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "requirements-dev.txt").write_text("fastapi>=0.1\\n", encoding="utf-8")
+            profile = inspect_project(root)
+            self.assertIn("Python", profile.ecosystems)
+            self.assertIn("pip", profile.package_managers)
+            self.assertIn("FastAPI", profile.frameworks)
+
+    def test_malformed_manifests_are_ignored_safely(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "package.json").write_text("[not an object]", encoding="utf-8")
+            (root / "pyproject.toml").write_text("[project\\ndependencies = 123", encoding="utf-8")
+            profile = inspect_project(root)
+            self.assertEqual(profile.frameworks, ())
+
     def test_invalid_limits_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(ValueError):
