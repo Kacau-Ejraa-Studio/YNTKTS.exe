@@ -127,6 +127,28 @@ class ChangeSetTests(unittest.TestCase):
             self.assertFalse(result.rolled_back)
             self.assertEqual((root / "app.txt").read_text(), "new")
 
+
+    def test_required_skipped_verification_rolls_back(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            change = ChangeSet("create app", (FileChange("app.txt", "new"),))
+            check = VerificationCheck("deep", "Deep tests", ("python", "-m", "unittest"), required=True)
+
+            class SkippingRunner:
+                def run(self, checks):
+                    return VerificationReport(
+                        Mode.SPEED,
+                        (VerificationResult("deep", "Deep tests", True, None, skipped=True),),
+                    )
+
+            result = ChangeSetApplier(root).apply_and_verify(
+                change, [check], SkippingRunner(), approved=True,
+            )
+            self.assertTrue(result.rollback_attempted)
+            self.assertTrue(result.rolled_back)
+            self.assertFalse(result.verified)
+            self.assertFalse((root / "app.txt").exists())
+
     def test_rollback_does_not_overwrite_external_edit(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -438,7 +438,7 @@ class ChangeSetApplier:
                     rollback_error=rollback_error,
                 ) from None
 
-            if not report.ok:
+            if not report.ok or not report.fully_verified:
                 rollback_error = self._rollback(state.applied, state.created_dirs)
                 return ChangeSetResult(
                     change_set_id=change_set.id,

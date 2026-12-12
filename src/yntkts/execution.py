@@ -1,4 +1,4 @@
-"""Retry-aware task execution with persistent checkpoints."""
+"""Retry-aware task execution with persistent checkpoints and idempotency guards."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from .orchestrator import Scheduler
 
 @dataclass(frozen=True)
 class RetryPolicy:
-    """Retries are opt-in per result; only explicitly retryable work is repeated."""
+    """Retries require an explicit retryable result and, by default, an idempotent task marker."""
 
     max_attempts: int = 1
     require_idempotent: bool = True
