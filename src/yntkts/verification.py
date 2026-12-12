@@ -36,6 +36,7 @@ class VerificationCheck:
     required: bool = True
     approved: bool = False
     timeout: float | None = None
+    affected_paths: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.id.strip() or not self.label.strip():
@@ -85,6 +86,30 @@ class VerificationReport:
     @property
     def skipped(self) -> int:
         return sum(item.skipped for item in self.results)
+
+
+def select_checks_for_impact(
+    checks: list[VerificationCheck] | tuple[VerificationCheck, ...],
+    impact_report: object,
+) -> tuple[VerificationCheck, ...]:
+    """Select path-scoped checks for a complete impact report.
+
+    Unscoped checks always remain selected. If impact is truncated, unresolved,
+    or empty, retain the full plan rather than risk omitting required coverage.
+    This function only plans checks; it never executes commands.
+    """
+    if (
+        bool(getattr(impact_report, "truncated", True))
+        or bool(getattr(impact_report, "unresolved_files", ()))
+    ):
+        return tuple(checks)
+    impacted = set(getattr(impact_report, "impacted_files", ()))
+    if not impacted:
+        return tuple(checks)
+    return tuple(
+        check for check in checks
+        if not check.affected_paths or impacted.intersection(check.affected_paths)
+    )
 
 
 class VerificationRunner:
